@@ -15,6 +15,7 @@ import {
   detectSwingLevels,
 } from "./indicators";
 import { classifyRegime } from "./regime";
+import { computeTradingPlan } from "./trading-plan";
 
 import type {
   AnalysisParam,
@@ -23,6 +24,7 @@ import type {
   SignalDataQuality,
   SignalInput,
   SignalReasons,
+  SuppressedReason,
 } from "@/types/engine";
 import type { AssetType } from "@/constants/taxonomy/asset";
 import type { RiskLevel } from "@/constants/taxonomy/risk";
@@ -39,6 +41,8 @@ import {
   CATEGORY_BASE_WEIGHTS,
   REGIME_WEIGHT_MULTIPLIERS,
   DIRECTION_OVERRIDE_SCORE,
+  TRADE_COSTS,
+  MAX_COST_TO_RISK,
 } from "@/constants/signals";
 import type { ObvTrend, RsiDivergence } from "@/constants/taxonomy/indicator";
 import { TIMEFRAME_PRESETS } from "@/constants/timeframes";
@@ -60,6 +64,8 @@ const EMPTY_FIB_LEVELS = { 0.382: 0, 0.5: 0, 0.618: 0 };
  * - Layer 3 Momentum→ MACD / RSI / StochRSI / OBV / divergence
  * - Layer 4 Risk    → ATR / volatility context
  * - Layer 5 Score   → category scores [-1..1] × regime weights → directionScore
+ * - Holds           → counter-trend, chop, history, multi-timeframe trend and
+ *                     cost gates force NEUTRAL with a `suppressedReason`
  *
  * Categories (each normalized to [-1..1]):
  * - TREND      = EMA + MACD + ADX
@@ -564,10 +570,10 @@ export function computeSignal(
     signal = "neutral";
   }
 
-  // Tracks whether a real directional lean was forced back to NEUTRAL below
-  // (counter-trend guard or chop filter). When true, strength/tier still carry
-  // the underlying conviction, so the UI can label it as "held back".
-  let suppressed = false;
+  // Set when a real directional lean is forced back to NEUTRAL below. The
+  // strength/tier still carry the underlying conviction, so the UI can label
+  // it as "held back" and name the gate.
+  let suppressedReason: SuppressedReason | undefined;
 
   // Countertrend trades are allowed when a real divergence override exists
   // OR when the regime-weighted direction score is exceptionally strong,
@@ -586,7 +592,7 @@ export function computeSignal(
       "Raw score crossed the threshold, but trend regime disagrees; signal forced back to NEUTRAL.",
     );
     signal = "neutral";
-    suppressed = true;
+    suppressedReason = "countertrend";
   }
 
   // ─── Chop / no-trade filter ──────────────────────────────
@@ -599,7 +605,7 @@ export function computeSignal(
         "Chop/no-trade filter: low-volatility squeeze (weak ADX, tight Bollinger bands) — directional signal suppressed to NEUTRAL.",
       );
       signal = "neutral";
-      suppressed = true;
+      suppressedReason = "chop";
     } else {
       reasons.warnings.push(
         "Chop/no-trade filter active: low-volatility squeeze — staying flat until volatility expands.",
@@ -607,10 +613,21 @@ export function computeSignal(
     }
   }
 
+  // ─── History gate (engine-v8) ────────────────────────────
+  // The trend gate below needs a completed daily EMA50 (~50 sessions). A
+  // younger asset, such as a fresh listing, would trade unchecked.
+  if (signal !== "neutral" && dailyEma50 == null) {
+    reasons.warnings.push(
+      "History gate: fewer than 50 completed daily candles, so the long-horizon trend gate cannot run; signal held to NEUTRAL.",
+    );
+    signal = "neutral";
+    suppressedReason = "history";
+  }
+
   // ─── Multi-timeframe trend gate (engine-v7) ──────────────
   // Trade only on the side of every available long-horizon
   // anchor the window can support. ema200 falls back to the last close when
-  // fewer than 200 candles exist, so a missing anchor never blocks.
+  // fewer than 200 candles exist, so that anchor never blocks on its own.
   if (signal !== "neutral") {
     const againstTrend = [ema200, higherTimeframeEma200, dailyEma50].some(
       (anchor) =>
@@ -623,7 +640,47 @@ export function computeSignal(
         "Trend gate: price is on the wrong side of a long-horizon EMA (EMA200, higher-timeframe EMA200 or daily EMA50); signal held to NEUTRAL.",
       );
       signal = "neutral";
-      suppressed = true;
+      suppressedReason = "trend";
+    }
+  }
+
+  const indicators = {
+    rsi,
+    ema20,
+    ema50,
+    ema200,
+    macd,
+    volumeMA,
+    volumeSpike,
+    support,
+    resistance,
+    recentSwingHigh,
+    recentSwingLow,
+    bollingerBands,
+    stochRSI,
+    adx,
+    plusDI: dmi.plusDI,
+    minusDI: dmi.minusDI,
+    atr,
+    obvTrend,
+    rsiDivergence,
+    fibLevels,
+  };
+
+  // ─── Cost gate (engine-v8) ───────────────────────────────
+  // When the round trip costs more than MAX_COST_TO_RISK of the stop
+  // distance, the costs alone erase most of a 1R edge. Priced at the
+  // decision close; the executable plan later uses the next open.
+  if (signal !== "neutral") {
+    const costAsset = assetType ?? "us-stock";
+    const plan = computeTradingPlan({ signal, indicators }, close, costAsset);
+    const risk = plan ? Math.abs(plan.entry - plan.stopLoss) : 0;
+    if (!(risk > 0) || (2 * TRADE_COSTS[costAsset] * close) / risk > MAX_COST_TO_RISK) {
+      reasons.warnings.push(
+        `Cost gate: round-trip costs exceed ${MAX_COST_TO_RISK * 100}% of the stop distance; signal held to NEUTRAL.`,
+      );
+      signal = "neutral";
+      suppressedReason = "cost";
     }
   }
 
@@ -696,7 +753,9 @@ export function computeSignal(
     strength,
     technicalAlignment,
     tier,
-    suppressed,
+    suppressed: suppressedReason != null,
+    // Omitted rather than undefined: the outlook stays plain serializable data.
+    ...(suppressedReason ? { suppressedReason } : {}),
     risk,
     trend,
     regime,
@@ -706,28 +765,7 @@ export function computeSignal(
     categoryScores,
     reasons,
     dataQuality,
-    indicators: {
-      rsi,
-      ema20,
-      ema50,
-      ema200,
-      macd,
-      volumeMA,
-      volumeSpike,
-      support,
-      resistance,
-      recentSwingHigh,
-      recentSwingLow,
-      bollingerBands,
-      stochRSI,
-      adx,
-      plusDI: dmi.plusDI,
-      minusDI: dmi.minusDI,
-      atr,
-      obvTrend,
-      rsiDivergence,
-      fibLevels,
-    },
+    indicators,
     analysis,
   };
 }

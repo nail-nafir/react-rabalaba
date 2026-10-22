@@ -67,15 +67,54 @@ type ScaleOutFields = Partial<
   Pick<FollowedTrade, "takeProfits" | "highestTpReached" | "engineVersion">
 >;
 
-/** TP legs already banked: engine-v7+ rows scale out at TP1/TP2 (the last
- *  fraction is the remainder), older rows always exit the whole position. */
+function engineMajor(version?: string): number {
+  return Number(/^engine-v(\d+)$/.exec(version ?? "")?.[1]) || 0;
+}
+
+/** engine-v8+ runner: TP1 banks the first scale-out fraction and the rest
+ *  rides an open-ended ladder with no final target. */
+export function isRunnerTrade(trade: Pick<FollowedTrade, "engineVersion">): boolean {
+  return engineMajor(trade.engineVersion) >= 8;
+}
+
+/** Price of ladder rung `k` (1 = TP1). Past the stored targets the ladder keeps
+ *  their own spacing (TP2 − TP1 = 1R), so no extra column is needed. NaN when
+ *  the targets cannot define a step. */
+export function ladderPrice(takeProfits: number[], k: number): number {
+  const n = takeProfits.length;
+  if (k <= n) return takeProfits[k - 1];
+  const step = n >= 2 ? takeProfits[n - 1] - takeProfits[n - 2] : NaN;
+  return Math.abs(step) > 0 ? takeProfits[n - 1] + step * (k - n) : NaN;
+}
+
+/** The runner stop trails two rungs behind the highest rung reached
+ *  (0 = entry): entry through TP2, TP1 from TP3, TP2 from TP4, … */
+export function runnerStopRung(milestone: number): number {
+  return Math.max(0, milestone - 2);
+}
+
+/** Rung the active stop sits on once a TP was reached (0 = entry). */
+export function activeStopRung(
+  trade: Pick<FollowedTrade, "engineVersion">,
+  milestone: number,
+): number {
+  return isRunnerTrade(trade)
+    ? runnerStopRung(milestone)
+    : Math.max(0, milestone - 1);
+}
+
+/** TP legs already banked: engine-v8+ rows bank the first fraction at TP1,
+ *  engine-v7 rows scale out at TP1/TP2 (the last fraction is the remainder),
+ *  older rows always exit the whole position. */
 export function scaleOutLegs(trade: ScaleOutFields): number {
-  const version = Number(/^engine-v(\d+)$/.exec(trade.engineVersion ?? "")?.[1]);
-  if (!(version >= 7)) return 0;
+  const version = engineMajor(trade.engineVersion);
+  const reached = trade.highestTpReached ?? 0;
+  if (version >= 8) return Math.min(reached, 1);
+  if (version < 7) return 0;
   return Math.max(
     0,
     Math.min(
-      trade.highestTpReached ?? 0,
+      reached,
       (trade.takeProfits?.length ?? 0) - 1,
       SCALE_OUT_FRACTIONS.length - 1,
     ),
@@ -268,15 +307,31 @@ export interface FollowCandle {
   isClosed?: boolean;
 }
 
-/** Progressive stop ladder: the initial stop, entry after TP1, then one rung
- *  behind the highest TP reached. */
+/** Stop ladder: the initial stop until TP1, then the rung `activeStopRung`
+ *  names (0 = entry), one rung behind for pre-v8 rows and two for the runner. */
 export function activeStopFor(
-  trade: Pick<FollowedTrade, "stopLoss" | "entryPrice" | "takeProfits">,
+  trade: Pick<
+    FollowedTrade,
+    "stopLoss" | "entryPrice" | "takeProfits" | "engineVersion"
+  >,
   milestone: number,
 ): number {
   if (milestone <= 0) return trade.stopLoss;
-  if (milestone === 1) return trade.entryPrice;
-  return trade.takeProfits[milestone - 2] ?? trade.entryPrice;
+  const rung = activeStopRung(trade, milestone);
+  const price = rung > 0 ? ladderPrice(trade.takeProfits, rung) : NaN;
+  return Number.isFinite(price) ? price : trade.entryPrice;
+}
+
+/** Ladder rungs at or beyond `price`, continuing past the stored targets. */
+function ladderRungsAt(
+  trade: Pick<FollowedTrade, "signal" | "takeProfits">,
+  price: number,
+): number {
+  const hit = (level: number) =>
+    trade.signal === "long" ? price >= level : price <= level;
+  let rungs = 0;
+  while (hit(ladderPrice(trade.takeProfits, rungs + 1))) rungs += 1;
+  return rungs;
 }
 
 /**
@@ -284,10 +339,12 @@ export function activeStopFor(
  * price), REPLAYED IN ORDER so the outcome respects sequence:
  * - within each bar the stop is checked first — OHLC cannot prove intrabar
  *   ordering, so the engine takes the conservative outcome;
- * - TP1 moves the stop to entry; TP2 moves it to TP1 (one rung behind);
+ * - TP1 moves the stop to entry; later rungs raise it per `activeStopFor`
+ *   (one rung behind before engine-v8, two rungs behind for the runner);
  * - a newly raised stop normally starts on the next step; a finalized candle
  *   may close at that stop when its close confirms the retrace;
- * - the trade closes on the first active-stop or final-TP event;
+ * - the trade closes on the first active-stop or final-TP event; the engine-v8
+ *   runner has no final TP and keeps climbing in 1R rungs past TP3;
  * - a gap through the active stop fills at its open rather than assuming a
  *   perfect fill;
  * - otherwise it stays open with the milestone the candles actually show.
@@ -295,8 +352,8 @@ export function activeStopFor(
  * Why ordered: aggregate highs/lows can't tell whether the stop or a target came
  * first, which produces phantom outcomes. When candles are supplied they are
  * the authoritative ordered record since follow and `closedAt` identifies its
- * containing candle. The stored milestone remains a monotonic floor if the
- * available market-data window no longer reaches all the way back to entry.
+ * containing candle, so they must reach back to the entry bar (the cron fetches
+ * the full history for positions older than its 60d window).
  */
 export function evaluateFollow(
   trade: FollowedTrade,
@@ -304,14 +361,15 @@ export function evaluateFollow(
   candles?: FollowCandle[],
 ): FollowEvaluation {
   const { signal, takeProfits } = trade;
+  const runner = isRunnerTrade(trade);
   const finalIndex = takeProfits.length;
   const hasCandles = !!candles && candles.length > 0;
   const isLong = signal === "long";
+  const stopReason = (stop: number): ExitReason =>
+    stop === trade.entryPrice ? "breakeven_stop" : "progressive_stop";
 
   // A timestamped range is replayed from scratch so a persisted milestone does
   // not activate its raised stop before the TP was actually reached.
-  // ponytail: the Edge source replays 60d; persist milestone timestamps if
-  // positions are ever intentionally allowed to outlive that source window.
   let highestTpReached = hasCandles ? 0 : trade.highestTpReached;
 
   // Steps in chronological order: each candle (favorable extreme for TP, adverse
@@ -359,11 +417,7 @@ export function evaluateFollow(
         status: "sl",
         highestTpReached,
         exitReason:
-          highestTpReached === 0
-            ? "initial_stop"
-            : highestTpReached === 1
-              ? "breakeven_stop"
-              : "progressive_stop",
+          highestTpReached === 0 ? "initial_stop" : stopReason(activeStop),
         closePrice: gapThroughStop ? step.open : activeStop,
         closed: true,
         closedAt: step.at,
@@ -372,9 +426,11 @@ export function evaluateFollow(
 
     // Targets are evaluated only when the stop was not touched.
     const previousMilestone = highestTpReached;
-    const reachedNow = countTakeProfitsAtPrice(trade, step.tpProbe);
+    const reachedNow = runner
+      ? ladderRungsAt(trade, step.tpProbe)
+      : countTakeProfitsAtPrice(trade, step.tpProbe);
     if (reachedNow > highestTpReached) highestTpReached = reachedNow;
-    if (finalIndex > 0 && highestTpReached >= finalIndex) {
+    if (!runner && finalIndex > 0 && highestTpReached >= finalIndex) {
       return {
         status: `tp${finalIndex}` as FollowStatus,
         highestTpReached: finalIndex,
@@ -399,10 +455,7 @@ export function evaluateFollow(
         return {
           status: "sl",
           highestTpReached,
-          exitReason:
-            highestTpReached === 1
-              ? "breakeven_stop"
-              : "progressive_stop",
+          exitReason: stopReason(raisedStop),
           closePrice: raisedStop,
           closed: true,
           closedAt: step.at,
@@ -424,6 +477,9 @@ export interface FollowProgress {
   lifecycle: LifecycleStatus;
   /** TP levels touched (0..tpTotal); live-tracked for running trades. */
   tpReached: number;
+  /** Highest ladder rung touched, unclamped: an engine-v8 runner keeps
+   *  counting past the stored targets (TP4, TP5, …). */
+  rungReached: number;
   /** TP levels secured at the close: reached by the close price, or banked
    *  as engine-v7 scale-out legs, whichever is higher. */
   tpSecured: number;
@@ -472,6 +528,7 @@ export function deriveFollowProgress(
     return {
       lifecycle: "closed",
       tpReached: trade.highestTpReached,
+      rungReached: trade.highestTpReached,
       tpSecured,
       tpTotal,
       slHit:
@@ -493,9 +550,12 @@ export function deriveFollowProgress(
       timestamp: c.timestamp * 1000,
     }));
   const live = evaluateFollow(trade, price, since);
+  const rungReached = Math.max(trade.highestTpReached, live.highestTpReached);
   return {
     lifecycle: "open",
-    tpReached: Math.max(trade.highestTpReached, live.highestTpReached),
+    // A runner past TP3 keeps counting rungs; the badge reads "TP 3/3".
+    tpReached: Math.min(tpTotal, rungReached),
+    rungReached,
     tpSecured: 0,
     tpTotal,
     slHit: false,

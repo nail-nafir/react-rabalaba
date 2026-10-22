@@ -787,6 +787,11 @@ test("trade outcome labels show realized result instead of active-stop internals
 
 test("close marker names how the position left, so a v7 TP 2/3 stop reads SL TP1", async () => {
   const { closeMarkerLabel } = await loadModule(OUTCOME);
+  const { activeStopRung } = await loadModule(SRC);
+  const v7 = { engineVersion: "engine-v7" };
+  const v8 = { engineVersion: "engine-v8" };
+  const label = (trade, reason, reached) =>
+    closeMarkerLabel(t, reason, reached, activeStopRung(trade, reached));
   const t = (key, values = {}) =>
     ({
       "journal.close_marker": "DITUTUP",
@@ -798,11 +803,88 @@ test("close marker names how the position left, so a v7 TP 2/3 stop reads SL TP1
     })[key];
 
   // GMT18069-USD: TP1 + TP2 legs banked, the last 20% stopped at TP1.
-  assert.equal(closeMarkerLabel(t, "progressive_stop", 2), "SL TP1");
-  assert.equal(closeMarkerLabel(t, "progressive_stop", 3), "SL TP2");
-  assert.equal(closeMarkerLabel(t, "breakeven_stop", 1), "SL ENTRY");
-  assert.equal(closeMarkerLabel(t, "initial_stop", 0), "SL");
-  assert.equal(closeMarkerLabel(t, "final_take_profit", 3), "TP3");
-  assert.equal(closeMarkerLabel(t, "reversal", 1), "REVERSAL");
-  assert.equal(closeMarkerLabel(t, undefined, 0), "DITUTUP");
+  assert.equal(label(v7, "progressive_stop", 2), "SL TP1");
+  assert.equal(label(v7, "progressive_stop", 3), "SL TP2");
+  assert.equal(label(v7, "breakeven_stop", 1), "SL ENTRY");
+  assert.equal(label(v7, "initial_stop", 0), "SL");
+  assert.equal(label(v7, "final_take_profit", 3), "TP3");
+  assert.equal(label(v7, "reversal", 1), "REVERSAL");
+  assert.equal(label(v7, undefined, 0), "DITUTUP");
+  // The engine-v8 runner trails two rungs behind: TP2 still sits at entry.
+  assert.equal(label(v8, "breakeven_stop", 2), "SL ENTRY");
+  assert.equal(label(v8, "progressive_stop", 3), "SL TP1");
+  assert.equal(label(v8, "progressive_stop", 6), "SL TP4");
+});
+
+test("engine-v8 runner: ladder prices, stop rungs and blended P&L", async () => {
+  const { ladderPrice, activeStopFor, computePnl, scaleOutLegs, isRunnerTrade } = await loadModule(SRC);
+  const v8 = (o = {}) => longTrade({ engineVersion: "engine-v8", ...o });
+  // TPs 120/130/150: the ladder keeps the last spacing (20) past TP3.
+  assert.equal(ladderPrice([120, 130, 150], 4), 170);
+  assert.equal(ladderPrice([80, 70, 50], 5), 10, "short ladders step down");
+  assert.ok(Number.isNaN(ladderPrice([120], 2)), "one target cannot define a step");
+  assert.ok(Number.isNaN(ladderPrice([120, 120], 3)), "a flat step never loops");
+  assert.equal(isRunnerTrade(v8()), true);
+  assert.equal(isRunnerTrade(longTrade({ engineVersion: "engine-v7" })), false);
+  assert.equal(activeStopFor(v8(), 0), 80, "initial stop until TP1");
+  assert.equal(activeStopFor(v8(), 1), 100, "entry after TP1");
+  assert.equal(activeStopFor(v8(), 2), 100, "TP2 is a checkpoint");
+  assert.equal(activeStopFor(v8(), 3), 120, "TP3 raises it to TP1");
+  assert.equal(activeStopFor(v8(), 5), 150, "TP5 (virtual) trails at TP3");
+  assert.equal(scaleOutLegs(v8({ highestTpReached: 6 })), 1, "only TP1 banks");
+  // risk 20: 50% @120 (+1R) + 50% @150 (+2.5R) = 1.75R.
+  near(computePnl(v8({ highestTpReached: 5 }), 150).r, 1.75, "runner closed at TP3");
+  near(computePnl(v8({ highestTpReached: 2 }), 100).r, 0.5, "TP1 then entry");
+  near(computePnl(v8(), 80).r, -1, "stop before TP1");
+});
+
+test("engine-v8 runner chart overlay: rungs past TP3 and the active stop", async () => {
+  const { runnerLadder } = await loadModule(OUTCOME);
+  const { deriveFollowProgress } = await loadModule(SRC);
+  const v8 = (o = {}) => longTrade({ engineVersion: "engine-v8", ...o });
+  // TPs 120/130/150 step 20 past TP3: TP4 170, TP5 190.
+  assert.deepEqual(runnerLadder(v8(), 4, true), {
+    rungs: [{ k: 4, price: 170 }, { k: 5, price: 190 }],
+    stopRung: 2,
+  }, "open at TP4: TP5 is next, the stop sits at TP2");
+  assert.deepEqual(runnerLadder(v8(), 5, false), {
+    rungs: [{ k: 4, price: 170 }, { k: 5, price: 190 }],
+    stopRung: null,
+  }, "closed: rungs reached, no live stop");
+  assert.deepEqual(runnerLadder(v8(), 2, true), { rungs: [], stopRung: 0 }, "TP2: stop still at entry");
+  assert.equal(runnerLadder(longTrade({ engineVersion: "engine-v7" }), 3, true), undefined);
+
+  // The open badge stays "TP 3/3" while the chart keeps counting rungs.
+  const open = deriveFollowProgress(v8({ highestTpReached: 5 }), 185);
+  assert.equal(open.tpReached, 3);
+  assert.equal(open.rungReached, 5);
+});
+
+test("engine-v8 runner: evaluateFollow keeps climbing past TP3 and never takes a final exit", async () => {
+  const { evaluateFollow, deriveFollowProgress } = await loadModule(SRC);
+  const trade = longTrade({ engineVersion: "engine-v8" });
+  const bar = (open, high, low, close, timestamp) => ({ open, high, low, close, timestamp });
+  const run = [bar(100, 175, 99, 172, 10), bar(172, 173, 160, 165, 20)];
+  const open = evaluateFollow(trade, 165, run);
+  assert.equal(open.closed, false, "TP3 is no longer a final exit");
+  assert.equal(open.highestTpReached, 4, "175 crosses the virtual TP4 at 170");
+  const stopped = evaluateFollow(trade, 128, [...run, bar(165, 166, 128, 129, 30)]);
+  assert.equal(stopped.closed, true);
+  assert.equal(stopped.exitReason, "progressive_stop");
+  assert.equal(stopped.closePrice, 130, "two rungs behind TP4 is TP2");
+  const progress = deriveFollowProgress(trade, 165, run.map((c) => ({ ...c, timestamp: c.timestamp / 1000 })));
+  assert.equal(progress.tpReached, 3, "the open badge caps at TP 3/3");
+});
+
+test("closed trades inside the live 60d window chart the live series", async () => {
+  const { computeTradeChartWindow } = await loadModule(
+    "/src/features/follow-trade/model/trade-chart-window.ts",
+  );
+  const day = 86_400_000;
+  const now = Date.UTC(2026, 9, 21, 5);
+  const recent = computeTradeChartWindow(now - 10 * day, now - 5 * day, now);
+  assert.equal(recent.live, true, "same 60d/1h request as open trades");
+  const old = computeTradeChartWindow(now - 90 * day, now - 85 * day, now);
+  assert.equal(old.live, false, "older trades fetch their own window");
+  assert.equal(old.fetchInterval, "1h");
 });

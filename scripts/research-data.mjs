@@ -76,8 +76,7 @@ export function journalTrades(rows, { rowToFollowedTrade, computePnl, costs, ent
     const grossR = computePnl(trade, row.close_price).r;
     const direction = row.signal === "long" ? 1 : -1;
     const blendedExit = row.entry_price + direction * grossR * risk;
-    const cost = row.asset_type === "crypto" ? costs.crypto : costs.default;
-    const r = grossR - (row.entry_price + blendedExit) * (cost.fee + cost.slippage) / risk;
+    const r = grossR - (row.entry_price + blendedExit) * costs[row.asset_type] / risk;
     const decisionClosedAt = Date.parse(row.decision_candle_closed_at) / 1000;
     const lag = Date.parse(row.created_at) / 1000 - decisionClosedAt;
     trades.push({
@@ -121,13 +120,14 @@ export function excursions(trade, candles) {
     : { mfeRUpperBound: Math.max(0, trade.entryPrice - low) / risk, maeRUpperBound: Math.max(0, high - trade.entryPrice) / risk };
 }
 
-export function reconstructJournalEntries(trades, raw, candles, { sessionStartIndices, adaptYahooChart, entryDiagnostics }) {
+/** Rebuilds entry diagnostics with the CURRENT engine, so only rows that engine produced qualify. */
+export function reconstructJournalEntries(trades, raw, candles, { sessionStartIndices, adaptYahooChart, entryDiagnostics, engineVersion }) {
   const starts = sessionStartIndices(candles, raw.meta.exchangeTimezoneName ?? "UTC");
   const indices = new Map(candles.map((c, i) => [c.timestamp, i]));
   for (const trade of trades) {
     trade.diagnostics = { ...trade.diagnostics, ...excursions(trade, candles) };
     const index = indices.get(trade.decisionTimestamp);
-    if (index == null || trade.engineVersion !== "engine-v7") continue;
+    if (index == null || trade.engineVersion !== engineVersion) continue;
     const session = starts.findLastIndex((start) => start <= index);
     if (session < 59) continue;
     const window = candles.slice(starts[session - 59], index + 1);
@@ -144,9 +144,9 @@ export function reconstructJournalEntries(trades, raw, candles, { sessionStartIn
   }
 }
 
-export function journalAuditReport(journal, actual) {
+export function journalAuditReport(journal, actual, engineVersion) {
   const versions = Object.fromEntries([...new Set(actual.trades.map((t) => t.engineVersion))].map((version) => [version, cohortReport(actual.trades.filter((t) => t.engineVersion === version))]));
-  const current = actual.trades.filter((t) => t.engineVersion === "engine-v7");
+  const current = actual.trades.filter((t) => t.engineVersion === engineVersion);
   const diagnostics = Object.fromEntries(["publicationLagSeconds", "extensionAtr", "structureRoomR", "mfeRUpperBound", "maeRUpperBound"].map((key) => {
     const values = current.map((t) => t.diagnostics[key]).filter((v) => Number.isFinite(v)).sort((a, b) => a - b);
     return [key, { available: values.length, unavailable: current.length - values.length, median: values[Math.floor(values.length / 2)] ?? null, p90: values[Math.floor(values.length * 0.9)] ?? null }];

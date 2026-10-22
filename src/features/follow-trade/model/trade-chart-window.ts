@@ -1,3 +1,4 @@
+import { DEFAULT_TIMEFRAME } from "@/constants/timeframes";
 import { MAX_CANDLES } from "@/features/trading-plan/model/trade-setup-model";
 import {
   resampleCandles,
@@ -5,8 +6,10 @@ import {
 } from "@/core/market/candles";
 
 /**
- * Fetch window for charting a CLOSED trade over its own period (instead of
- * the rolling "last month" used for live signals).
+ * Fetch window for charting a CLOSED trade over its own period. A trade still
+ * inside the live 60d/1h series (`live`) charts that series instead, the same
+ * request as open trades and the Market dialog, so every chart has the same
+ * history; this window serves older trades and the share frame's focus.
  *
  * The frame is sized in CANDLES, not wall-clock time: session-bound assets
  * (stocks) produce far fewer intraday candles per calendar day than 24/7
@@ -24,10 +27,15 @@ export interface TradeChartWindow {
   /** Trade bounds the trimmed frame is centered on. */
   focusStart: number;
   focusEnd: number;
+  /** Entry falls inside the live DEFAULT_TIMEFRAME series. */
+  live: boolean;
 }
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
+/** The live series' reach ("60d"). Stocks get 60 sessions, more calendar
+ *  days than this, so the check holds for every asset. */
+const LIVE_WINDOW_MS = Number.parseInt(DEFAULT_TIMEFRAME.range, 10) * DAY_MS;
 
 /** Calendar padding per side that guarantees ≥ MAX_CANDLES even for assets
  *  trading ~5-6 hourly candles a day (21d ≈ 15 sessions ≈ 90+ candles/side). */
@@ -68,6 +76,7 @@ export function computeTradeChartWindow(
     fetchInterval: useDaily ? "1d" : "1h",
     focusStart: Math.floor(followedAt / 1000),
     focusEnd: Math.floor(closedAt / 1000),
+    live: followedAt >= now - LIVE_WINDOW_MS,
   };
 }
 

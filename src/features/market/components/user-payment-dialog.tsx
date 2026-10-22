@@ -43,7 +43,7 @@ export function UserPaymentDialog({ trigger }: UserPaymentDialogProps) {
   return (
     <Dialog>
       <DialogTrigger asChild>{trigger}</DialogTrigger>
-      <DialogContent className="sm:max-w-md border border-border text-foreground max-w-[calc(100%-2rem)]">
+      <DialogContent className="sm:max-w-md border border-border text-foreground">
         <DialogHeader>
           <DialogTitle className="text-lg font-bold text-foreground">
             {t("payment.dialog.title")}

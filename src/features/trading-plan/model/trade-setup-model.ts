@@ -2,10 +2,9 @@ import type { TradingPlan, SignalDirection } from "@/types/asset";
 import type { NormalizedYahooCandle } from "@/core/market/candles";
 
 /**
- * Single source of truth for candle window size used by the trade setup chart.
- * Controls both how many recent candles are rendered and how the price scale
- * is computed (so old, far-away candles don't drag the scale and clip the
- * recent action).
+ * Candle window of the static share card (and the price scale it computes, so
+ * old, far-away candles don't drag the scale). The interactive chart sizes
+ * its frame from its pixel width instead (`defaultFrame`).
  */
 export const MAX_CANDLES = 120;
 
@@ -17,7 +16,8 @@ export const MAX_CANDLES = 120;
 export const PROJ_X_RATIO = 0.85;
 
 export type LevelKind = "entry" | "risk" | "profit";
-export type LevelKey = "entry" | "sl" | "tp1" | "tp2" | "tp3";
+/** `tp4`+ are engine-v8 runner rungs past the stored targets. */
+export type LevelKey = "entry" | "sl" | `tp${number}`;
 
 export interface SetupLevel {
   key: LevelKey;
@@ -29,6 +29,16 @@ export interface SetupLevel {
   /** Reward in R for take-profits; 0 for entry/stop. */
   rMultiple: number;
   kind: LevelKind;
+  /** Chart pill text when it is not the key, e.g. "SL TP2" for a runner stop. */
+  label?: string;
+}
+
+/** Engine-v8 runner overlay for the journal chart: ladder rungs past the
+ *  stored targets, and the rung the active stop sits on (0 = entry; null when
+ *  there is no raised stop to show). */
+export interface RunnerLadder {
+  rungs: { k: number; price: number }[];
+  stopRung: number | null;
 }
 
 export interface TradeSetupModel {
@@ -146,6 +156,133 @@ export function mapMarkerToCandle(
     mapped.push({ ...marker, candleIndex });
   }
   return mapped;
+}
+
+/**
+ * Default candle window: `span` bars, the same density for every chart. A
+ * closed trade that fits in 80% of the frame is centered; a longer one ends at
+ * its close plus a little aftermath, leaving the entry off-screen (reached by
+ * panning). Without a closed trade, the latest bars.
+ */
+export function defaultFrame(
+  len: number,
+  span: number,
+  trade?: { entryIdx: number; closeIdx: number } | null,
+) {
+  const s = Math.min(len, span);
+  if (!trade) return { start: len - s, span: s };
+  const { entryIdx, closeIdx } = trade;
+  const start =
+    closeIdx - entryIdx + 1 <= s * 0.8
+      ? Math.round((entryIdx + closeIdx) / 2 - s / 2)
+      : Math.round(closeIdx + s * 0.1) - s;
+  return { start: Math.min(Math.max(start, 0), len - s), span: s };
+}
+
+/** Nudge axis-label centers apart (each `gap` tall) so none overlap, keeping
+ *  their order and staying inside [top, bottom]. Output matches input order. */
+export function spreadLabels(
+  ys: number[],
+  gap: number,
+  top: number,
+  bottom: number,
+): number[] {
+  const order = ys.map((y, i) => ({ y, i })).sort((a, b) => a.y - b.y);
+  for (let k = 1; k < order.length; k++) {
+    order[k].y = Math.max(order[k].y, order[k - 1].y + gap);
+  }
+  for (let k = order.length - 1; k >= 0; k--) {
+    const below = k === order.length - 1 ? bottom : order[k + 1].y - gap;
+    order[k].y = Math.max(top, Math.min(order[k].y, below));
+  }
+  const out = new Array<number>(ys.length);
+  for (const { y, i } of order) out[i] = y;
+  return out;
+}
+
+/** Round price-axis values inside [min, max] on a 1/2/2.5/5 × 10^k step, like
+ *  an exchange axis (3.000, 3.200 rather than 3.966). Ascending. */
+export function niceTicks(min: number, max: number, count = 5): number[] {
+  if (!(max > min) || count < 1) return [min];
+  const raw = (max - min) / count;
+  const mag = 10 ** Math.floor(Math.log10(raw));
+  // The round step closest to the ideal spacing (log scale).
+  const step = [1, 2, 2.5, 5, 10]
+    .map((m) => m * mag)
+    .reduce((best, s) =>
+      Math.abs(Math.log(s / raw)) < Math.abs(Math.log(best / raw)) ? s : best,
+    );
+  const ticks: number[] = [];
+  for (let i = Math.ceil(min / step); i * step <= max; i++) {
+    ticks.push(Number((i * step).toPrecision(12)));
+  }
+  return ticks;
+}
+
+/** The nearest level beyond the candles joins the price range only within
+ *  this share of the candles' own span (they keep >= ~87% of the height);
+ *  farther, pinning it costs less height than widening the scale. */
+const NEAREST_LEVEL_REACH = 0.15;
+
+/** Plot share beyond the range at one edge: 5% breathing room, grown only as
+ *  far as that edge's pinned stack (`need`) must clear the nearest in-range
+ *  label, `depth` (share of the range) in from the edge; 1 = no label. Capped
+ *  so the candles always keep most of the height. */
+const edgePad = (need: number, depth: number, otherPad: number) =>
+  depth >= 1
+    ? 0.05
+    : Math.min(
+        0.4,
+        Math.max(0.05, (need - depth * (1 - otherPad)) / (1 - depth)),
+      );
+
+/**
+ * Price range that keeps the visible candles readable: every price in `must`
+ * (candle highs/lows, drawn indicators) plus the nearest level just beyond
+ * each side when it is close (NEAREST_LEVEL_REACH). Every other level leaves
+ * the range and is returned (nearest first) for the chart to pin at the plot
+ * edge; `lastPrice` follows the same rules as a level. `pinFrac` is the
+ * plot-height share one pinned pill needs: a stack only takes height when an
+ * in-range label sits near its edge, so that label stays on its own price.
+ */
+export function focusPriceDomain(
+  must: number[],
+  levels: number[],
+  pinFrac: number,
+  lastPrice?: number,
+) {
+  const marks = [
+    ...levels,
+    ...(lastPrice === undefined ? [] : [lastPrice]),
+  ].filter(Number.isFinite);
+  const prices = must.filter(Number.isFinite);
+  const core = prices.length ? prices : marks;
+  let lo = Math.min(...core);
+  let hi = Math.max(...core);
+  const below = marks.filter((p) => p < lo).sort((a, b) => b - a);
+  const above = marks.filter((p) => p > hi).sort((a, b) => a - b);
+  const reach = (hi - lo) * NEAREST_LEVEL_REACH;
+  if (below.length && lo - below[0] <= reach) lo = below.shift()!;
+  if (above.length && above[0] - hi <= reach) hi = above.shift()!;
+  const span = hi - lo || hi * 0.02 || 1;
+  const tagged = marks.filter((p) => p >= lo && p <= hi);
+  const fromTop = tagged.length ? (hi - Math.max(...tagged)) / span : 1;
+  const fromBottom = tagged.length ? (Math.min(...tagged) - lo) / span : 1;
+  // A stack needs its pills plus ~half a pill of clearance.
+  const need = (pins: number) => (pins ? (pins + 0.7) * pinFrac : 0);
+  const top0 = edgePad(need(above.length), fromTop, 0.05);
+  const bottom = edgePad(need(below.length), fromBottom, top0);
+  const top = edgePad(need(above.length), fromTop, bottom);
+  const range = span / (1 - top - bottom);
+  return {
+    lo,
+    hi,
+    // Prices can't go negative, so the axis never shows "$-…".
+    min: Math.max(0, lo - bottom * range),
+    max: hi + top * range,
+    pinnedAbove: above,
+    pinnedBelow: below,
+  };
 }
 
 /** Map a price into a [0..1] ratio within [min..max] (0 = min, 1 = max). */

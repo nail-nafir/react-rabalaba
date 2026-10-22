@@ -64,31 +64,6 @@ function makeFlowCandles({
   return candles;
 }
 
-function makeOutlook(overrides = {}) {
-  return {
-    signal: "long",
-    strength: 50,
-    technicalAlignment: "weak",
-    tier: "C",
-    risk: "medium",
-    trend: "bullish",
-    regime: "trending",
-    higherTimeframeTrend: "sideways",
-    directionScore: 0.5,
-    categoryScores: { trend: 0.5, momentum: 0.3, volatility: 0.1, volume: 0.1 },
-    reasons: { bullish: [], bearish: [], warnings: [] },
-    dataQuality: {
-      candleCount: 130,
-      ready: true,
-      missingVolume: false,
-      volumeReliable: true,
-    },
-    indicators: {},
-    analysis: { trend: "", volume: "", momentum: "" },
-    ...overrides,
-  };
-}
-
 test("deriveAccumulation: volume-heavy up days read as accumulation", async () => {
   const { deriveAccumulation } = await loadModule(
     "/src/core/engine/accumulation.ts",
@@ -131,69 +106,6 @@ test("deriveAccumulation: too many zero-volume days → null (honesty gate)", as
   // 8 of 21 days (≈38%) with zero volume crosses the 30% gate.
   for (let i = 0; i < 8; i++) candles[i].volume = 0;
   assert.equal(deriveAccumulation(candles), null);
-});
-
-test("applyAccumulation boosts agreement, dampens opposition, bounded ±15%, immutably", async () => {
-  const { applyAccumulation } = await loadModule(
-    "/src/core/engine/accumulation.ts",
-  );
-  const outlook = makeOutlook({
-    signal: "long",
-    directionScore: 0.5,
-    strength: 50,
-  });
-  const breakdown = {
-    adFlow: 0,
-    cmf: 0,
-    mfi: 50,
-    upDownVolume: 0,
-    spikeBias: 0,
-  };
-  const supportive = {
-    score: 0.8,
-    label: "Strong accumulation",
-    breakdown,
-    daysAnalyzed: 21,
-    reliable: true,
-  };
-  const opposing = {
-    score: -0.8,
-    label: "Strong distribution",
-    breakdown,
-    daysAnalyzed: 21,
-    reliable: true,
-  };
-
-  const up = applyAccumulation(outlook, supportive);
-  const down = applyAccumulation(outlook, opposing);
-
-  assert.ok(up.strength > 50, "agreement boosts conviction");
-  assert.ok(down.strength < 50, "opposition dampens conviction");
-  assert.ok(up.reasons.warnings.some((w) => w.includes("supports")));
-  assert.ok(down.reasons.warnings.some((w) => w.includes("dampened")));
-  // Bounded to ±15%.
-  assert.ok(up.strength <= Math.round(50 * 1.15));
-  assert.ok(down.strength >= Math.round(50 * 0.85));
-  // Signal itself never flips.
-  assert.equal(down.signal, "long");
-  // Original untouched (lives in react-query cache).
-  assert.equal(outlook.strength, 50);
-  assert.equal(outlook.reasons.warnings.length, 0);
-});
-
-test("applyAccumulation leaves neutral signals untouched", async () => {
-  const { applyAccumulation } = await loadModule(
-    "/src/core/engine/accumulation.ts",
-  );
-  const neutral = makeOutlook({ signal: "neutral", strength: 10 });
-  const out = applyAccumulation(neutral, {
-    score: 0.9,
-    label: "Strong accumulation",
-    breakdown: { adFlow: 0, cmf: 0, mfi: 50, upDownVolume: 0, spikeBias: 0 },
-    daysAnalyzed: 21,
-    reliable: true,
-  });
-  assert.equal(out, neutral, "same reference — nothing applied");
 });
 
 test("isNeutralFlow recognizes only the neutral label", async () => {

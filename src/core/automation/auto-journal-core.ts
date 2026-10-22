@@ -9,6 +9,7 @@ import type { UnifiedAsset } from "@/types/asset";
 import {
   buildFollowedTrade,
   activeStopFor,
+  activeStopRung,
   applyPriceSync,
   computePnl,
   deriveFollowProgress,
@@ -19,7 +20,10 @@ import {
 } from "@/core/trade/follow-trade-model";
 import { enrichAsset } from "@/core/engine/enrichment";
 import type { EngineContexts } from "@/core/engine/context-pipeline";
-import { normalizeYahooCandles } from "@/core/market/candles";
+import {
+  normalizeYahooCandles,
+  type NormalizedYahooCandle,
+} from "@/core/market/candles";
 import {
   followedTradeToInsert,
   rowToFollowedTrade,
@@ -87,8 +91,12 @@ export interface JournalProgressUpdate {
   grade: string | null;
   entry_price: number;
   take_profits: number[];
-  /** Stop after the ladder moved: entry after TP1, one rung behind after. */
+  /** Active stop after this milestone (see `activeStopFor`). */
   stop_loss: number;
+  /** Ladder rung that stop sits on (0 = entry). */
+  stop_rung: number;
+  /** False when the milestone left the stop where it was (runner TP2). */
+  stop_moved: boolean;
   /** Scale-out legs banked so far (engine-v7+, 0 for older rows). */
   partial_legs: number;
 }
@@ -102,6 +110,32 @@ export interface RunAutoJournalOptions {
   contexts?: EngineContexts;
   /** Persisted one-trade-per-signal-episode state. */
   signalStates?: JournalSignalStateRow[];
+  /** Candles since entry for symbols `historyNeeded` flagged; they replace the
+   *  rolling window for the TP/SL replay only. */
+  historyBySymbol?: Record<string, NormalizedYahooCandle[]>;
+}
+
+/** True when the asset's rolling window starts after the trade's entry bar. */
+function outlivesWindow(asset: UnifiedAsset, openedAtMs: number): boolean {
+  return (asset.timestamps?.[0] ?? 0) * 1000 > openedAtMs + ENTRY_BAR_TOLERANCE_MS;
+}
+
+/** Open trades whose entry bar is older than their asset's rolling window
+ *  (a long runner): symbol → epoch-ms entry of the oldest such trade. Their
+ *  replay needs the full history so a raised stop is never lost. */
+export function historyNeeded(
+  assets: UnifiedAsset[],
+  openRows: JournalTradeRow[],
+): Record<string, number> {
+  const assetBySymbol = new Map(assets.map((asset) => [asset.symbol, asset]));
+  const needed: Record<string, number> = {};
+  for (const row of openRows) {
+    const asset = assetBySymbol.get(row.symbol);
+    const openedAt = Date.parse(row.opened_at);
+    if (!asset || !outlivesWindow(asset, openedAt)) continue;
+    needed[row.symbol] = Math.min(needed[row.symbol] ?? openedAt, openedAt);
+  }
+  return needed;
 }
 
 /** A quote older than this is STALE — a hours-old cached/forward-filled snapshot,
@@ -209,12 +243,18 @@ export function runAutoJournal(
     // Stale snapshot → don't sync (its price/candles are hours old); the trade
     // stays open untouched until a fresh quote arrives.
     if (!asset || isStaleQuote(asset, now)) continue;
-    const candles = asset.quoteIndicators
-      ? normalizeYahooCandles(asset.quoteIndicators, asset.timestamps, {
-          requireTimestamps: true,
-          requirePhysical: true,
-        })
-      : [];
+    const history = options.historyBySymbol?.[t.symbol];
+    // A window that starts after entry would replay from the initial stop and
+    // drop a raised one, so without the full history the trade waits a cycle.
+    if (!history && outlivesWindow(asset, t.followedAt)) continue;
+    const candles =
+      history ??
+      (asset.quoteIndicators
+        ? normalizeYahooCandles(asset.quoteIndicators, asset.timestamps, {
+            requireTimestamps: true,
+            requirePhysical: true,
+          })
+        : []);
     const since = candles.filter(
       (c) => c.timestamp * 1000 >= t.followedAt - ENTRY_BAR_TOLERANCE_MS,
     );
@@ -265,19 +305,25 @@ export function runAutoJournal(
     signal: t.signal,
     grade: t.grade ?? null,
   }));
-  const progressUpdates: JournalProgressUpdate[] = progressed.map((trade) => ({
-    id: trade.id,
-    highest_tp_reached: trade.highestTpReached,
-    from_tp_reached:
-      openRows.find((row) => row.id === trade.id)?.highest_tp_reached ?? 0,
-    symbol: trade.symbol,
-    signal: trade.signal,
-    grade: trade.grade ?? null,
-    entry_price: trade.entryPrice,
-    take_profits: trade.takeProfits,
-    stop_loss: activeStopFor(trade, trade.highestTpReached),
-    partial_legs: scaleOutLegs(trade),
-  }));
+  const progressUpdates: JournalProgressUpdate[] = progressed.map((trade) => {
+    const from =
+      openRows.find((row) => row.id === trade.id)?.highest_tp_reached ?? 0;
+    const stop = activeStopFor(trade, trade.highestTpReached);
+    return {
+      id: trade.id,
+      highest_tp_reached: trade.highestTpReached,
+      from_tp_reached: from,
+      symbol: trade.symbol,
+      signal: trade.signal,
+      grade: trade.grade ?? null,
+      entry_price: trade.entryPrice,
+      take_profits: trade.takeProfits,
+      stop_loss: stop,
+      stop_rung: activeStopRung(trade, trade.highestTpReached),
+      stop_moved: stop !== activeStopFor(trade, from),
+      partial_legs: scaleOutLegs(trade),
+    };
+  });
 
   // Close 2 — signal REVERSAL (long↔short). Neutral does not close: conviction
   // faded, but the thesis has not flipped.

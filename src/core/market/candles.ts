@@ -301,12 +301,6 @@ export function deriveTrendAnchors(
  * DMI sign — the same logic the engine uses for its own trend, applied to a
  * higher timeframe for multi-timeframe confirmation.
  */
-export function deriveCandleTrend(
-  candles: NormalizedYahooCandle[],
-): TrendDirection {
-  return deriveCandleTrendState(candles).trend;
-}
-
 export function deriveCandleTrendState(
   candles: NormalizedYahooCandle[],
 ): HigherTimeframeState {

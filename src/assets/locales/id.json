@@ -564,7 +564,7 @@
     "last_access": "Akses Terakhir",
     "disclaimer": "Penafian Risiko",
     "change_methodology": "Persen perubahan harga selama 24 jam terakhir.",
-    "suppressed_hint": "Kecondongan arah kuat yang ditahan jadi NETRAL oleh filter no trade (pasar choppy atau tren berlawanan).",
+    "suppressed_hint": "Kecondongan arah kuat yang ditahan jadi NETRAL oleh filter no trade (pasar choppy, tren berlawanan, riwayat belum cukup, atau stop terlalu sempit dibanding biaya).",
     "successrate": "Keberhasilan",
     "successrate_methodology": "Rasio transaksi untung buat simbol ini. Transaksi impas nggak dihitung.",
     "successrate_loading": "Memuat data keberhasilan.",
@@ -754,7 +754,9 @@
     "suppressed_badge": "Ditahan",
     "suppressed_note": "Arah Tingkat {{tier}} sebenarnya solid parah tapi kena filter penahan ke netral gara gara {{reason}}. Sinyal sudah oke cuma market belum kasih lampu hijau buat entry.",
     "suppressed_reason_chop": "volatilitas lagi sepi banget",
-    "suppressed_reason_countertrend": "tren besar lagi berlawanan"
+    "suppressed_reason_countertrend": "tren besar lagi berlawanan",
+    "suppressed_reason_history": "riwayat harga aset ini belum cukup panjang",
+    "suppressed_reason_cost": "jarak stop terlalu sempit dibanding biaya transaksi"
   },
   "disclaimer": {
     "confirm": "Sudah baca dan paham seluruh risiko investasi",
@@ -1770,8 +1772,8 @@
       "equal_highs": "HIGH SETARA",
       "inverse_cup": "INVERSE CUP (DISTRIBUSI)",
       "tp1_close": "TP1 (50%)",
-      "tp2_close": "TP2 (30%)",
-      "tp3_close": "TP3 (20%)",
+      "tp2_close": "TP2",
+      "tp3_close": "TP3 (RUNNER)",
       "breakeven": "BREAKEVEN",
       "choppy": "CHOPPY",
       "win_2r": "PROFIT +2R",
@@ -2548,7 +2550,8 @@
             "Stop loss persentase kaku (misal selalu 2% atau $1) sering gagal karena tingkat volatilitas setiap aset dan waktu selalu berubah.",
             "Average True Range (ATR 14) mengukur tingkat kebisingan (noise) dan rentang pergerakan rata rata candle secara objektif.",
             "RabaLaba memasang stop di titik yang lebih jauh dari entry: 1.5x ATR, atau swing low terdekat (swing high untuk short) plus buffer kecil berbasis ATR.",
-            "Rumus Ukuran Posisi: Ukuran Posisi = (Modal Akun × % Risiko) / |Harga Entry − Harga Stop Loss|."
+            "Rumus Ukuran Posisi: Ukuran Posisi = (Modal Akun × % Risiko) / |Harga Entry − Harga Stop Loss|.",
+            "Sinyal ditahan kalau biaya transaksi pulang pergi lebih dari 10% jarak stop, karena stop yang terlalu sempit habis dimakan biaya."
           ],
           "formula_or_setup": "Stop Long = min(Entry − 1.5 × ATR, Swing Low − buffer). Unit Posisi = (Modal × % Risiko) / |Entry − Stop|.",
           "action_checklist": [
@@ -2561,23 +2564,23 @@
           "pro_tip": "Trader profesional tidak berfokus pada seberapa banyak uang yang bisa didapat, melainkan fokus penuh pada pengendalian risiko dan ukuran posisi (position sizing)."
         },
         "partial_take_profit": {
-          "title": "TP1, TP2, TP3 dan Partial Take Profit",
-          "summary": "Cara RabaLaba mengelola posisi berjalan: ambil profit dalam tiga tahap dan naikkan stop setelah setiap target.",
+          "title": "TP1, TP2, TP3 dan Runner",
+          "summary": "Cara RabaLaba mengelola posisi berjalan: amankan 50% di TP1, lalu sisanya jalan sebagai runner dengan stop yang naik bertahap.",
           "key_principles": [
-            "TP1 ada di struktur berlawanan terdekat, antara 1R dan 4R (1.5R sampai 2R kalau tidak ada struktur dekat). TP2 = TP1 + 1R dan TP3 = TP1 + 2R.",
-            "Tutup 50% di TP1, 30% di TP2, dan 20% sisanya di TP3.",
-            "Setelah TP1, stop pindah ke entry (breakeven). Setelah TP2, stop pindah ke TP1.",
+            "TP1 ada di struktur berlawanan terdekat, antara 1R dan 4R (1.5R sampai 2R kalau tidak ada struktur dekat). TP2 = TP1 + 1R dan TP3 = TP1 + 2R, lalu tangga berlanjut tiap 1R.",
+            "Tutup 50% di TP1. Sisa 50% jadi runner tanpa target akhir, jadi profit bisa ikut tren panjang.",
+            "Setelah TP1, stop pindah ke entry dan tetap di sana sampai TP3. Setelah TP3, stop naik ke TP1, lalu terus naik satu tangga setiap tangga baru tersentuh.",
             "Scale out menaikkan win rate tapi memangkas rata rata profit, jadi nilai dari expectancy, bukan win rate saja."
           ],
-          "formula_or_setup": "R gabungan = 0.5 × R TP1 + 0.3 × R TP2 + 0.2 × R TP3. Contoh TP1 di 2R: semua target kena = 2.7R. TP1 lalu kena breakeven = 1.0R.",
+          "formula_or_setup": "R gabungan = 0.5 × R TP1 + 0.5 × R exit runner. Contoh TP1 di 2R: TP1 lalu breakeven = 1.0R. Runner sempat sampai TP5 (6R) lalu kena stop di TP3 (4R) = 1.0R + 2.0R = 3.0R.",
           "action_checklist": [
             "Catat TP1, TP2, TP3, dan stop sebelum entry.",
             "Ambil 50% di TP1 lalu pindahkan stop ke entry.",
-            "Ambil 30% di TP2 lalu pindahkan stop ke TP1.",
-            "Biarkan 20% terakhir berjalan ke TP3 atau ke stop yang sudah dinaikkan.",
+            "Biarkan sisa 50% jalan. TP2 cuma checkpoint, stop tetap di entry.",
+            "Saat TP3 tersentuh, naikkan stop ke TP1. Setiap tangga +1R berikutnya, naikkan stop satu tangga lagi.",
             "Evaluasi hasil dalam R setelah biaya, bukan dari win rate saja."
           ],
-          "pro_tip": "Trade yang kena TP1 lalu breakeven tetap dihitung profit, tapi hanya menambah sekitar 1R jika TP1 ada di 2R."
+          "pro_tip": "Trade yang kena TP1 lalu breakeven tetap dihitung profit. Profit besar datang dari runner yang dibiarkan jalan saat tren panjang."
         },
         "expectancy_r_multiple": {
           "title": "Expectancy, Win Rate, dan R Multiple",

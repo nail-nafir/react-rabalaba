@@ -39,7 +39,9 @@ function makeTrendCandles({
       low: Math.min(close, previousClose) - Math.abs(step || 1) * 0.8,
       close,
       volume: volumeSpikeAtEnd && index === count - 1 ? volume * 3 : volume,
-      timestamp: index + 1,
+      // Daily spacing gives backtest windows the 50 completed days the
+      // engine-v8 history gate needs before any signal can trade.
+      timestamp: (index + 1) * 86_400,
     };
   });
 }
@@ -69,6 +71,9 @@ async function computeFromCandles(candles, options = {}) {
     ...buildSignalSeriesFromCandles(candles),
     assetType: "us-stock",
     timeframe: "swing",
+    // A daily anchor at the last close passes the history gate without
+    // blocking either direction; gate tests override it.
+    dailyEma50: candles.at(-1).close,
     ...options,
   });
 }
@@ -277,6 +282,7 @@ test("trend gate holds a LONG under a long-horizon anchor (engine-v7)", async ()
     const held = await computeFromCandles(candles, anchor);
     assert.equal(held.signal, "neutral");
     assert.equal(held.suppressed, true);
+    assert.equal(held.suppressedReason, "trend");
     assert.ok(held.reasons.warnings.some((w) => w.startsWith("Trend gate")));
   }
   const allowed = await computeFromCandles(candles, {
@@ -295,6 +301,29 @@ test("trend gate holds a SHORT above a long-horizon anchor (engine-v7)", async (
   assert.equal(held.suppressed, true);
   const allowed = await computeFromCandles(candles, { dailyEma50: 200 });
   assert.equal(allowed.signal, "short");
+});
+
+test("history gate holds a lean until the daily trend anchor exists (engine-v8)", async () => {
+  const candles = makeTrendCandles({ count: 130, step: 1, volumeSpikeAtEnd: true });
+  const young = await computeFromCandles(candles, { dailyEma50: undefined });
+  assert.equal(young.signal, "neutral");
+  assert.equal(young.suppressed, true);
+  assert.equal(young.suppressedReason, "history");
+  assert.ok(young.reasons.warnings.some((w) => w.startsWith("History gate")));
+  assert.ok(young.strength >= 30, "the held lean keeps its conviction");
+});
+
+test("cost gate holds a stop that costs would eat (engine-v8)", async () => {
+  // The structural stop sits ~0.6% below a ~10,129 close: wide enough for the
+  // 0.4% US floor, too tight for crypto (0.1% per side must stay ≤ 10% of risk).
+  const candles = makeTrendCandles({ count: 130, start: 10_000, step: 1, volumeSpikeAtEnd: true });
+  const stock = await computeFromCandles(candles);
+  assert.equal(stock.signal, "long");
+  assert.equal("suppressedReason" in stock, false, "no undefined keys on a clean outlook");
+  const crypto = await computeFromCandles(candles, { assetType: "crypto" });
+  assert.equal(crypto.signal, "neutral");
+  assert.equal(crypto.suppressedReason, "cost");
+  assert.ok(crypto.reasons.warnings.some((w) => w.startsWith("Cost gate")));
 });
 
 test("deriveTrendAnchors skips anchors the window is too short for", async () => {
@@ -567,17 +596,18 @@ test("backtest reports a profitable uptrend with valid metrics", async () => {
   assert.ok(trades.every((t) => t.grossR >= t.r));
 });
 
-test("backtest defaults to progressive exits while alternatives stay explicit", async () => {
+test("backtest defaults to progressive exits while the runner stays explicit", async () => {
   const candles = makeTrendCandles({ count: 300, step: 2 });
   const implicit = await runBacktestOn(candles);
   const progressive = await runBacktestOn(candles, { exitMode: "progressive" });
-  const terminal = await runBacktestOn(candles, { exitMode: "terminal" });
-  const secured = await runBacktestOn(candles, { exitMode: "secured" });
+  const runner = await runBacktestOn(candles, { exitMode: "runner" });
 
   assert.deepEqual(implicit, progressive);
-  assert.equal(terminal.trades[0].exitReason, "final_take_profit");
-  assert.equal(secured.trades[0].exitReason, "progressive_stop");
-  assert.ok(terminal.trades[0].exitIndex > secured.trades[0].exitIndex);
+  assert.equal(progressive.trades[0].exitReason, "final_take_profit");
+  // The runner has no final target: the clean trend keeps it open longer.
+  assert.notEqual(runner.trades[0].exitReason, "final_take_profit");
+  assert.ok(runner.trades[0].exitIndex > progressive.trades[0].exitIndex);
+  assert.ok(runner.trades[0].grossR > progressive.trades[0].grossR);
 });
 
 test("backtest scaleOut ratchets the stop to TP1 after the second leg like production", async () => {
@@ -667,9 +697,11 @@ test("backtest signal episodes require neutral before same-direction re-entry", 
   const { replayDecisionSeries } = await loadModule(
     "/src/core/engine/backtest.ts",
   );
+  // Every bar reaches TP3 (105.25 for ATR 1), so each trade closes in its
+  // entry bar and only the episode rule decides re-entry.
   const candles = Array.from({ length: 5 }, (_, index) => ({
     open: 100,
-    high: 102,
+    high: 106,
     low: 99,
     close: 101,
     volume: 100,
@@ -698,11 +730,9 @@ test("backtest signal episodes require neutral before same-direction re-entry", 
 
   const v5 = replayDecisionSeries(candles, decisions, {
     assetType: "us-stock",
-    exitMode: "tp1-1r",
   });
   const repeat = replayDecisionSeries(candles, decisions, {
     assetType: "us-stock",
-    exitMode: "tp1-1r",
     signalEpisodes: false,
   });
 
@@ -763,6 +793,45 @@ test("production and backtest agree on a TP2 close-confirmed progressive stop", 
   assert.equal(result.trades[0].exitPrice, production.closePrice);
   assert.equal(result.trades[0].exitReason, production.exitReason);
   assert.equal(result.trades[0].exitReason, "progressive_stop");
+});
+
+test("production and backtest agree on an engine-v8 runner stopped behind a virtual rung", async () => {
+  const { replayDecisionSeries } = await loadModule("/src/core/engine/backtest.ts");
+  const { computeTradingPlan } = await loadModule("/src/core/engine/trading-plan.ts");
+  const { evaluateFollow, computePnl } = await loadModule("/src/core/trade/follow-trade-model.ts");
+  const outlook = (signal) => ({
+    signal,
+    strength: 70,
+    tier: "B",
+    regime: "trending",
+    indicators: { atr: 2, support: 0, resistance: 0, adx: 20, recentSwingHigh: 0, recentSwingLow: 0 },
+  });
+  // Entry 100, stop 97 (1R = 3), TP 104.5 / 107.5 / 110.5, virtual TP4 113.5.
+  const candles = [
+    { open: 99, high: 101, low: 98, close: 100, volume: 100, timestamp: 0 },
+    { open: 100, high: 114, low: 99, close: 112, volume: 100, timestamp: 3600 },
+    { open: 112, high: 112.5, low: 107, close: 108, volume: 100, timestamp: 7200 },
+  ];
+  const decisions = [
+    { barIndex: 0, timestamp: 0, outlook: outlook("long"), previousSignal: "neutral" },
+    { barIndex: 1, timestamp: 3600, outlook: outlook("neutral"), previousSignal: "long" },
+  ];
+  const result = replayDecisionSeries(candles, decisions, { assetType: "us-stock", exitMode: "runner" }).trades[0];
+  const plan = computeTradingPlan(outlook("long"), candles[1].open, "us-stock");
+  const trade = { ...longTradeFixture(plan), engineVersion: "engine-v8" };
+  const production = evaluateFollow(
+    trade,
+    candles[2].close,
+    candles.slice(1).map((c) => ({ ...c, timestamp: c.timestamp * 1000, isClosed: true })),
+  );
+
+  assert.equal(production.highestTpReached, 4, "TP4 sits one 1R step past TP3");
+  assert.equal(production.closePrice, 107.5, "two rungs behind TP4 is TP2");
+  assert.equal(result.exitReason, production.exitReason);
+  assert.equal(result.exitReason, "progressive_stop");
+  const gross = computePnl({ ...trade, highestTpReached: production.highestTpReached }, production.closePrice).r;
+  assert.ok(Math.abs(gross - 2) < 1e-9, `50% @104.5 + 50% @107.5 = 2R, got ${gross}`);
+  assert.ok(Math.abs(result.grossR - gross) < 1e-9);
 });
 
 function longTradeFixture(plan) {

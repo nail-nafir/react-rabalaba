@@ -17,27 +17,23 @@ import {
   HIGHER_TIMEFRAME_FACTOR,
   type TimeframePresetKey,
 } from "@/constants/timeframes";
-import { BACKTEST_COSTS, SCALE_OUT_FRACTIONS } from "@/constants/signals";
-import type { ExitReason } from "@/core/trade/follow-trade-model";
+import { SCALE_OUT_FRACTIONS, TRADE_COSTS } from "@/constants/signals";
+import {
+  ladderPrice,
+  runnerStopRung,
+  type ExitReason,
+} from "@/core/trade/follow-trade-model";
 
 /**
  * Exit model:
- * - "progressive" (default): TP1 moves stop to entry; each later partial TP
- *   moves it one target behind until the final target exits.
- * - "terminal": partial targets are progress; stop stays at its original level.
- * - "secured": research comparison that ratchets the full-position stop to
- *   every reached TP until the final target exits.
- * - "scaleOut": engine-v7 production model — SCALE_OUT_FRACTIONS fill at
- *   TP1/TP2/TP3 while the stop ratchets like "progressive".
- * - "tp1": legacy single full exit at TP1. Kept for comparison.
+ * - "progressive" (default): full position; TP1 moves the stop to entry, each
+ *   later TP moves it one target behind, the final target exits (pre-v7).
+ * - "scaleOut": engine-v7 — SCALE_OUT_FRACTIONS fill at TP1/TP2/TP3 while the
+ *   stop ratchets like "progressive".
+ * - "runner": engine-v8 production — the first fraction fills at TP1, the rest
+ *   rides the open-ended 1R ladder until its stop (`runnerStopRung`) exits.
  */
-export type ExitMode =
-  | "progressive"
-  | "terminal"
-  | "secured"
-  | "tp1-1r"
-  | "tp1"
-  | "scaleOut";
+export type ExitMode = "progressive" | "scaleOut" | "runner";
 
 export type BacktestExitReason = ExitReason | "end_of_data";
 
@@ -150,7 +146,10 @@ interface OpenTrade {
   /** Current full-position stop. */
   stop: number;
   legs: TradeLeg[];
+  /** TP milestone reached; in "runner" mode it keeps counting past TP3. */
   nextLeg: number;
+  /** Targets the runner ladder extends (same helper as the journal). */
+  ladder: number[];
   /** Initial risk magnitude (> 0). */
   risk: number;
   regime: MarketRegime;
@@ -192,9 +191,7 @@ function emptyMetrics(): BacktestMetrics {
 }
 
 function costRateFor(assetType?: AssetType): number {
-  const c =
-    assetType === "crypto" ? BACKTEST_COSTS.crypto : BACKTEST_COSTS.default;
-  return c.fee + c.slippage;
+  return TRADE_COSTS[assetType ?? "us-stock"];
 }
 
 /** Net R contributed by exiting `fraction` of the position at `exitPrice`,
@@ -225,6 +222,18 @@ function closeRemaining(trade: OpenTrade, exitPrice: number): void {
   trade.remaining = 0;
 }
 
+/** Bank `fraction` of the position at `price` (a TP fill). */
+function bankLeg(trade: OpenTrade, price: number, fraction: number): void {
+  const move =
+    trade.direction === "long"
+      ? price - trade.entryPrice
+      : trade.entryPrice - price;
+  trade.grossRealizedR += (move / trade.risk) * fraction;
+  trade.realizedR += partialR(trade, price, fraction);
+  trade.weightedExit += price * fraction;
+  trade.remaining -= fraction;
+}
+
 /**
  * Advance an open position against one bar. Stop is checked before targets
  * (worst-case intrabar). Returns the exit reason when the position fully closes.
@@ -234,98 +243,73 @@ function stepBar(
   bar: NormalizedYahooCandle,
   exitMode: ExitMode,
 ): Exclude<ExitReason, "reversal"> | null {
-  const gapThroughStop =
-    trade.direction === "long"
-      ? bar.open <= trade.stop
-      : bar.open >= trade.stop;
-  const stopHit =
-    gapThroughStop ||
-    (trade.direction === "long"
-      ? bar.low <= trade.stop
-      : bar.high >= trade.stop);
-  if (stopHit) {
+  const long = trade.direction === "long";
+  const reached = (price: number) =>
+    long ? bar.high >= price : bar.low <= price;
+  const gapThroughStop = long ? bar.open <= trade.stop : bar.open >= trade.stop;
+  if (gapThroughStop || (long ? bar.low <= trade.stop : bar.high >= trade.stop)) {
     closeRemaining(trade, gapThroughStop ? bar.open : trade.stop);
-    if (exitMode === "terminal" || trade.nextLeg === 0) return "initial_stop";
+    if (trade.nextLeg === 0) return "initial_stop";
     return trade.stop === trade.entryPrice
       ? "breakeven_stop"
       : "progressive_stop";
   }
 
-  if (
-    exitMode === "progressive" ||
-    exitMode === "terminal" ||
-    exitMode === "secured"
-  ) {
-    const previousLeg = trade.nextLeg;
+  const previousLeg = trade.nextLeg;
+  if (exitMode === "runner") {
+    while (reached(ladderPrice(trade.ladder, trade.nextLeg + 1))) {
+      trade.nextLeg += 1;
+      if (trade.nextLeg === 1) {
+        bankLeg(trade, trade.legs[0].price, SCALE_OUT_FRACTIONS[0]);
+      }
+    }
+    if (trade.nextLeg > previousLeg) {
+      const rung = runnerStopRung(trade.nextLeg);
+      trade.stop =
+        rung === 0 ? trade.entryPrice : ladderPrice(trade.ladder, rung);
+    }
+  } else if (exitMode === "progressive") {
     while (trade.nextLeg < trade.legs.length) {
       const target = trade.legs[trade.nextLeg].price;
-      const tpHit =
-        trade.direction === "long" ? bar.high >= target : bar.low <= target;
-      if (!tpHit) break;
+      if (!reached(target)) break;
       trade.nextLeg += 1;
       if (trade.nextLeg === trade.legs.length) {
         closeRemaining(trade, target);
         return "final_take_profit";
       }
-      if (exitMode === "secured") trade.stop = target;
-      if (exitMode === "progressive") {
-        trade.stop =
-          trade.nextLeg === 1
-            ? trade.entryPrice
-            : trade.legs[trade.nextLeg - 2].price;
-      }
+      trade.stop =
+        trade.nextLeg === 1
+          ? trade.entryPrice
+          : trade.legs[trade.nextLeg - 2].price;
     }
-    if (
-      exitMode === "progressive" &&
-      trade.nextLeg > previousLeg &&
-      (trade.direction === "long"
-        ? bar.close <= trade.stop
-        : bar.close >= trade.stop)
-    ) {
-      closeRemaining(trade, trade.stop);
-      return trade.stop === trade.entryPrice
-        ? "breakeven_stop"
-        : "progressive_stop";
-    }
-    return null;
-  }
-
-  const previousLeg = trade.nextLeg;
-  while (trade.nextLeg < trade.legs.length) {
-    const leg = trade.legs[trade.nextLeg];
-    const tpHit =
-      trade.direction === "long" ? bar.high >= leg.price : bar.low <= leg.price;
-    if (!tpHit) break;
-
-    const fillFraction = Math.min(leg.fraction, trade.remaining);
-    const move =
-      trade.direction === "long"
-        ? leg.price - trade.entryPrice
-        : trade.entryPrice - leg.price;
-    trade.grossRealizedR += (move / trade.risk) * fillFraction;
-    trade.realizedR += partialR(trade, leg.price, fillFraction);
-    trade.weightedExit += leg.price * fillFraction;
-    trade.remaining -= fillFraction;
-
-    // Ratchet like production: TP1 → entry, TP2 → TP1.
-    if (exitMode === "scaleOut") {
+  } else {
+    while (trade.nextLeg < trade.legs.length) {
+      const leg = trade.legs[trade.nextLeg];
+      if (!reached(leg.price)) break;
+      bankLeg(trade, leg.price, Math.min(leg.fraction, trade.remaining));
+      // Ratchet like production: TP1 → entry, TP2 → TP1.
       trade.stop =
         trade.nextLeg === 0
           ? trade.entryPrice
           : trade.legs[trade.nextLeg - 1].price;
-    }
-    trade.nextLeg += 1;
-
-    if (trade.remaining <= 1e-9) {
-      trade.remaining = 0;
-      return "final_take_profit";
+      trade.nextLeg += 1;
+      if (trade.remaining <= 1e-9) {
+        trade.remaining = 0;
+        return "final_take_profit";
+      }
     }
   }
 
-  if (exitMode === "scaleOut" && trade.nextLeg > previousLeg &&
-    (trade.direction === "long" ? bar.close <= trade.stop : bar.close >= trade.stop)) {
+  // A stop raised inside this bar applies from the next bar, unless the
+  // finished bar already closed through it (same rule as the journal).
+  if (
+    trade.nextLeg > previousLeg &&
+    (long ? bar.close <= trade.stop : bar.close >= trade.stop)
+  ) {
     closeRemaining(trade, trade.stop);
-    return trade.stop === trade.entryPrice ? "breakeven_stop" : "progressive_stop";
+    return trade.stop === trade.entryPrice
+      ? "breakeven_stop"
+      : "progressive_stop";
   }
   return null;
 }
@@ -519,23 +503,13 @@ export function replayDecisionSeries(
       if (plan && (!entryFilter || entryFilter({ outlook, barIndex: i, timestamp: candles[i].timestamp, decision, plan }))) {
         const risk = Math.abs(nextBar.open - plan.stopLoss);
         if (risk <= 0) continue;
-        const allTps = [
+        const tps = [
           plan.takeProfit1,
           plan.takeProfit2,
           plan.takeProfit3,
         ].filter(
           (v): v is number => typeof v === "number" && Number.isFinite(v),
         );
-        const oneR: number =
-          outlook.signal === "long"
-            ? nextBar.open + risk
-            : nextBar.open - risk;
-        const tps: number[] =
-          exitMode === "tp1-1r"
-            ? [oneR]
-            : exitMode === "tp1"
-              ? allTps.slice(0, 1)
-              : allTps;
         if (tps.length === 0) continue;
         const legPlan: { tpIndex: number; fraction: number }[] =
           exitMode === "scaleOut"
@@ -564,6 +538,7 @@ export function replayDecisionSeries(
             fraction: l.fraction,
           })),
           nextLeg: 0,
+          ladder: tps,
           risk,
           regime: outlook.regime,
           tier: outlook.tier,

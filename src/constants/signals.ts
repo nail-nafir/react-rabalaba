@@ -4,16 +4,33 @@
  *  that used to live here (SIGNAL_COLORS/LABELS, TIER/RISK/REGIME/STATUS colors,
  *  TREND_DISPLAY, filter options) moved to @/constants/taxonomy/* — the single
  *  source of truth for each domain's values, colors and label keys. */
+import type { AssetType } from "@/constants/taxonomy/asset";
 import type { CategoryKey } from "@/constants/taxonomy/category";
 import type { MarketRegime } from "@/constants/taxonomy/regime";
 
 /** Persisted with every new journal decision so behavior cohorts never mix silently. */
-export const ENGINE_VERSION = "engine-v7";
+export const ENGINE_VERSION = "engine-v8";
 
-/** engine-v7+ banks these position fractions at TP1 / TP2 / TP3. The stop
- *  ladder is unchanged (TP1 → entry, TP2 → TP1); the last fraction rides to
- *  TP3 or the active stop. Shared by journal P&L and the backtest. */
+/** Position fractions banked at TP1 / TP2 / TP3. engine-v7 banks all three
+ *  (the last rides to TP3 or the active stop); engine-v8+ banks only the first
+ *  and lets the rest run on the open-ended stop ladder. Shared by journal P&L
+ *  and the backtest. */
 export const SCALE_OUT_FRACTIONS = [0.5, 0.3, 0.2];
+
+/** Estimated retail cost per side (fee + slippage + tax) as a fraction of
+ *  price. IDX carries the 0.1% sell tax on top of broker fees. Drives the
+ *  entry cost gate and every net-R figure in research. */
+export const TRADE_COSTS: Record<AssetType, number> = {
+  crypto: 0.001,
+  "us-stock": 0.0002,
+  "id-stock": 0.002,
+  commodity: 0.0002,
+  forex: 0.0001,
+};
+
+/** A setup is held back when its round-trip cost exceeds this share of the
+ *  initial risk, because the costs alone would erase most of a 1R edge. */
+export const MAX_COST_TO_RISK = 0.1;
 
 /** Weighted scoring — each indicator contributes differently based on reliability */
 export const SIGNAL_WEIGHTS = {
@@ -156,41 +173,13 @@ export const US_CONTEXT = {
   DXY_PRESSURE_1W_PCT: 1.0,
 };
 
-/** Fundamentals + analyst overlay for stocks (us-stock & id-stock). Conservative
- *  by design: event-risk de-rate near earnings, a small analyst-consensus nudge,
- *  and valuation caution flags. Never flips a signal. */
-export const FUNDAMENTALS = {
-  /** Trading days BEFORE the next earnings date that count as the blackout
-   *  window — event risk is high, so a directional call is de-rated + flagged. */
-  EARNINGS_BLACKOUT_DAYS: 5,
-  /** Multiplier applied to directionScore & strength inside the blackout. */
-  EARNINGS_DERATE: 0.85,
-  /** Max conviction multiplier from analyst consensus (±). Small — analysts lag
-   *  price and are a soft confirmation, not a driver. */
-  ANALYST_MAX_ADJ: 0.08,
-  /** |analystScore| below this is treated as no consensus (no nudge). */
-  ANALYST_MIN_SCORE: 0.2,
-  /** Debt/equity (as Yahoo reports it, ~percent) above which a caution flag is
-   *  raised on a LONG. Approximate — phrased as caution, not a hard rule. */
-  HIGH_DEBT_TO_EQUITY: 200,
-  /** Trailing P/E above which valuation is flagged rich on a LONG. */
-  HIGH_TRAILING_PE: 60,
-};
-
 /** Relative strength vs the asset's own benchmark (id→IHSG, us→S&P, crypto→BTC).
- *  Excess return = asset window return − benchmark window return. A leader
- *  (outperforming in an aligned direction) gets a small conviction boost; a
- *  laggard gets dampened. Bounded and secondary — it never flips a signal. */
+ *  Excess return = asset window return − benchmark window return, shown as
+ *  display-only context. */
 export const RELATIVE_STRENGTH = {
   /** |excess %| within this band over the chosen window reads as "inline"
    *  (no meaningful leadership either way). */
   INLINE_BAND_PCT: 1.0,
-  /** Excess % that maps to a full-magnitude (±1) relative-strength score —
-   *  beyond this the nudge saturates. */
-  SCALE_PCT: 5.0,
-  /** Max conviction multiplier from relative strength (±). Smaller than flow
-   *  (ACCUMULATION/SMART_MONEY) because it's a secondary, slower read. */
-  MAX_CONVICTION_ADJ: 0.1,
 };
 
 /** Accumulation/distribution flow scoring for equities (US & ID stocks).
@@ -212,9 +201,6 @@ export const ACCUMULATION = {
   SCORE_THRESHOLD: 0.25,
   /** |score| at/above which the label reads STRONG accumulation/distribution. */
   STRONG_THRESHOLD: 0.6,
-  /** Max conviction multiplier from flow (±). Modest by design — flow nudges,
-   *  never flips. Mirrors SMART_MONEY.MAX_CONVICTION_ADJ. */
-  MAX_CONVICTION_ADJ: 0.15,
   /** Component weights (sum = 1). Full-window A/D flow dominates — it is the
    *  most direct "volume pushing price" read; spike bias is the noisiest, so it
    *  gets the least weight alongside the slower confirmations. */
@@ -227,13 +213,6 @@ export const ACCUMULATION = {
   },
 };
 
-/** Backtest realism: costs applied to every entry & exit so expectancy isn't
- *  optimistic. Expressed as a fraction of price (per side). */
-export const BACKTEST_COSTS = {
-  crypto: { fee: 0.0004, slippage: 0.0006 },
-  default: { fee: 0.0002, slippage: 0.0003 },
-};
-
 /** Crypto "smart money" (derivatives positioning). Funding/OI/long-short are
  *  CONTRARIAN at extremes — the crowded side is the one that gets squeezed. */
 export const SMART_MONEY = {
@@ -243,6 +222,4 @@ export const SMART_MONEY = {
   FUNDING_EXTREME: 0.0005,
   /** Global long/short account ratio considered crowded (and its inverse). */
   LS_EXTREME: 2.0,
-  /** Max conviction multiplier from positioning (±). Modest by design. */
-  MAX_CONVICTION_ADJ: 0.15,
 };

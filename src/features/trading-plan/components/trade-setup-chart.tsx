@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Fragment,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import {
   formatPrice,
@@ -25,7 +33,7 @@ import {
   Grid,
   Layers,
   RefreshCw,
-  SlidersHorizontal,
+  Settings,
   Activity,
   BarChart2,
 } from "lucide-react";
@@ -38,32 +46,50 @@ import type { TradingPlan, AssetType, SignalDirection } from "@/types/asset";
 import type { NormalizedYahooCandle } from "@/core/market/candles";
 import {
   buildTradeSetupModel,
+  defaultFrame,
+  focusPriceDomain,
+  niceTicks,
   priceToRatio,
-  priceTicks,
+  spreadLabels,
   dateTickIndices,
   mapMarkerToCandle,
   isChartPriceAxisPoint,
   resolveChartWheelIntent,
-  MAX_CANDLES,
   type LevelKey,
   type LevelKind,
   type ChartMarker,
+  type RunnerLadder,
+  type SetupLevel,
 } from "../model/trade-setup-model";
 
-const VB_W = 760;
-const VB_H = 380;
+// The SVG viewBox is its measured CSS size divided by UI_SCALE (see `size`):
+// chips and labels keep the size the 760-wide chart rendered at in the dialog,
+// on any screen, while the height follows the viewport.
+const UI_SCALE = 0.8;
 const PAD_T = 12;
 const PAD_B = 6;
 const PAD_X = 8;
 const AXIS_B = 14; // bottom band for the date axis labels
 const CHART_TOP = PAD_T;
-const CHART_H = VB_H - PAD_T - PAD_B - AXIS_B;
-const CHART_BOTTOM = CHART_TOP + CHART_H;
 const CHART_LEFT = PAD_X;
 const EMA_FAST_PERIOD = 20;
 const EMA_SLOW_PERIOD = 50;
 const EMA_MACRO_PERIOD = 200;
 
+/** In-chart icon controls (reset, settings): the terminal refresh affordance. */
+const CHART_CONTROL =
+  "h-7 w-7 text-muted-foreground transition-colors flex items-center justify-center hover:text-primary hover:bg-muted cursor-pointer";
+
+/** Default bar spacing (viewBox units = 4 CSS px): every chart opens at the
+ *  same candle density. */
+const BAR_W = 5;
+
+/** Plot height follows the viewport so the whole chart fits the dialog's
+ *  first screen (the numeric cards below scroll, their top edge peeking). */
+const PLOT_HEIGHT =
+  "h-[clamp(200px,calc(85vh_-_420px),300px)] sm:h-[clamp(240px,calc(85vh_-_340px),400px)]";
+
+/** Pointer position in viewBox units. */
 const svgPoint = (
   svg: SVGSVGElement | null,
   clientX: number,
@@ -71,10 +97,9 @@ const svgPoint = (
 ) => {
   if (!svg) return null;
   const rect = svg.getBoundingClientRect();
-  if (rect.width === 0 || rect.height === 0) return null;
   return {
-    x: ((clientX - rect.left) / rect.width) * VB_W,
-    y: ((clientY - rect.top) / rect.height) * VB_H,
+    x: (clientX - rect.left) / UI_SCALE,
+    y: (clientY - rect.top) / UI_SCALE,
   };
 };
 
@@ -215,7 +240,6 @@ interface TradeSetupChartProps {
   signal: SignalDirection;
   assetType: AssetType;
   currentPrice: number;
-  showEma?: boolean;
   showEma20?: boolean;
   showEma50?: boolean;
   showEma200?: boolean;
@@ -226,6 +250,10 @@ interface TradeSetupChartProps {
   showGrid?: boolean;
   /** Optional entry/close annotations plotted on the candles (journal view). */
   markers?: ChartMarker[];
+  /** Engine-v8 runner rungs + active stop (journal view); chart only. */
+  runner?: RunnerLadder;
+  /** The chart settings menu, shown in the top-right controls. */
+  settings?: ReactNode;
 }
 
 export interface TradeSetupChartSettingsProps {
@@ -245,69 +273,69 @@ export interface TradeSetupChartSettingsProps {
   onShowZonesChange?: (show: boolean) => void;
   showGrid?: boolean;
   onShowGridChange?: (show: boolean) => void;
-  /** Legacy support for single showEma toggle */
-  showEma?: boolean;
-  onShowEmaChange?: (show: boolean) => void;
-  disabled?: boolean;
 }
 
 export function TradeSetupChartSettings({
-  showEma20,
+  showEma20 = true,
   onShowEma20Change,
-  showEma50,
+  showEma50 = true,
   onShowEma50Change,
-  showEma200,
+  showEma200 = false,
   onShowEma200Change,
-  showBollingerBands,
+  showBollingerBands = false,
   onShowBollingerBandsChange,
-  showVolume,
+  showVolume = false,
   onShowVolumeChange,
-  showRsi,
+  showRsi = false,
   onShowRsiChange,
-  showZones,
+  showZones = true,
   onShowZonesChange,
-  showGrid,
+  showGrid = true,
   onShowGridChange,
-  showEma,
-  onShowEmaChange,
-  disabled = false,
 }: TradeSetupChartSettingsProps) {
   const { t } = useTranslation();
-
-  const ema20Checked = showEma20 ?? showEma ?? true;
-  const ema50Checked = showEma50 ?? showEma ?? true;
-  const ema200Checked = showEma200 ?? false;
-  const bbChecked = showBollingerBands ?? false;
-  const volumeChecked = showVolume ?? false;
-  const rsiChecked = showRsi ?? false;
-  const zonesChecked = showZones ?? true;
-  const gridChecked = showGrid ?? true;
-
-  const handleEma20Change = (checked: boolean) => {
-    if (onShowEma20Change) onShowEma20Change(checked);
-    else if (onShowEmaChange) onShowEmaChange(checked || ema50Checked);
-  };
-
-  const handleEma50Change = (checked: boolean) => {
-    if (onShowEma50Change) onShowEma50Change(checked);
-    else if (onShowEmaChange) onShowEmaChange(checked || ema20Checked);
-  };
-
   const label = t("dialog.chart_settings");
+  const swatch = (color: string) => (
+    <span className={cn("h-0.5 w-3.5 rounded-full shrink-0", color)} />
+  );
+  const groups = [
+    {
+      label: t("dialog.moving_averages"),
+      items: [
+        { checked: showEma20, onChange: onShowEma20Change, icon: swatch("bg-chart-2"), name: "EMA 20", hint: t("dialog.ema_fast") },
+        { checked: showEma50, onChange: onShowEma50Change, icon: swatch("bg-amber-400"), name: "EMA 50", hint: t("dialog.ema_slow") },
+        { checked: showEma200, onChange: onShowEma200Change, icon: swatch("bg-white"), name: "EMA 200", hint: t("dialog.ema_macro") },
+      ],
+    },
+    {
+      label: t("dialog.indicators"),
+      items: [
+        { checked: showBollingerBands, onChange: onShowBollingerBandsChange, icon: swatch("bg-sky-400"), name: t("dialog.bollinger_bands"), hint: "20, 2" },
+        { checked: showRsi, onChange: onShowRsiChange, icon: <Activity className="size-3.5 text-purple-400 shrink-0" />, name: t("dialog.rsi_oscillator"), hint: "14" },
+        { checked: showVolume, onChange: onShowVolumeChange, icon: <BarChart2 className="size-3.5 text-muted-foreground shrink-0" />, name: t("dialog.volume_bars") },
+      ],
+    },
+    {
+      label: t("dialog.overlays_grid"),
+      items: [
+        { checked: showZones, onChange: onShowZonesChange, icon: <Layers className="size-3.5 text-muted-foreground shrink-0" />, name: t("dialog.target_risk_zones") },
+        { checked: showGrid, onChange: onShowGridChange, icon: <Grid className="size-3.5 text-muted-foreground shrink-0" />, name: t("dialog.grid_lines") },
+      ],
+    },
+  ];
 
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button
           type="button"
-          variant="ghost"
-          size="icon-sm"
-          disabled={disabled}
+          variant="link"
+          size="icon"
           title={label}
           aria-label={label}
-          className="size-11 cursor-pointer sm:size-7 hover:bg-muted/80 transition-all duration-200"
+          className={CHART_CONTROL}
         >
-          <SlidersHorizontal data-icon="inline-start" className="size-4" />
+          <Settings className="h-4 w-4" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent
@@ -316,115 +344,36 @@ export function TradeSetupChartSettings({
       >
         <DropdownMenuLabel className="px-2.5 py-1.5 text-xs font-semibold text-muted-foreground uppercase tracking-wider flex items-center justify-between">
           <span>{label}</span>
-          <SlidersHorizontal className="size-3.5 opacity-60" />
+          <Settings className="size-3.5 opacity-60" />
         </DropdownMenuLabel>
-        <DropdownMenuSeparator className="my-1" />
-
-        <DropdownMenuGroup>
-          <DropdownMenuLabel className="px-2.5 py-1 text-[11px] font-medium text-muted-foreground">
-            {t("dialog.moving_averages")}
-          </DropdownMenuLabel>
-          <DropdownMenuCheckboxItem
-            checked={ema20Checked}
-            onCheckedChange={handleEma20Change}
-            className="cursor-pointer text-xs rounded-lg py-1.5 pl-2.5 pr-8 flex items-center justify-between"
-          >
-            <div className="flex items-center gap-2">
-              <span className="h-0.5 w-3.5 rounded-full bg-chart-2 shrink-0" />
-              <span className="font-medium">EMA 20</span>
-            </div>
-            <span className="text-[10px] text-muted-foreground">{t("dialog.ema_fast")}</span>
-          </DropdownMenuCheckboxItem>
-
-          <DropdownMenuCheckboxItem
-            checked={ema50Checked}
-            onCheckedChange={handleEma50Change}
-            className="cursor-pointer text-xs rounded-lg py-1.5 pl-2.5 pr-8 flex items-center justify-between"
-          >
-            <div className="flex items-center gap-2">
-              <span className="h-0.5 w-3.5 rounded-full bg-amber-400 shrink-0" />
-              <span className="font-medium">EMA 50</span>
-            </div>
-            <span className="text-[10px] text-muted-foreground">{t("dialog.ema_slow")}</span>
-          </DropdownMenuCheckboxItem>
-
-          <DropdownMenuCheckboxItem
-            checked={ema200Checked}
-            onCheckedChange={onShowEma200Change}
-            className="cursor-pointer text-xs rounded-lg py-1.5 pl-2.5 pr-8 flex items-center justify-between"
-          >
-            <div className="flex items-center gap-2">
-              <span className="h-0.5 w-3.5 rounded-full bg-white shrink-0" />
-              <span className="font-medium">EMA 200</span>
-            </div>
-            <span className="text-[10px] text-muted-foreground">{t("dialog.ema_macro")}</span>
-          </DropdownMenuCheckboxItem>
-        </DropdownMenuGroup>
-
-        <DropdownMenuSeparator className="my-1" />
-
-        <DropdownMenuGroup>
-          <DropdownMenuLabel className="px-2.5 py-1 text-[11px] font-medium text-muted-foreground">
-            {t("dialog.indicators")}
-          </DropdownMenuLabel>
-          <DropdownMenuCheckboxItem
-            checked={bbChecked}
-            onCheckedChange={onShowBollingerBandsChange}
-            className="cursor-pointer text-xs rounded-lg py-1.5 pl-2.5 pr-8 flex items-center justify-between"
-          >
-            <div className="flex items-center gap-2">
-              <span className="h-0.5 w-3.5 rounded-full bg-sky-400 shrink-0" />
-              <span className="font-medium">{t("dialog.bollinger_bands")}</span>
-            </div>
-            <span className="text-[10px] text-muted-foreground">20, 2</span>
-          </DropdownMenuCheckboxItem>
-
-          <DropdownMenuCheckboxItem
-            checked={rsiChecked}
-            onCheckedChange={onShowRsiChange}
-            className="cursor-pointer text-xs rounded-lg py-1.5 pl-2.5 pr-8 flex items-center justify-between"
-          >
-            <div className="flex items-center gap-2">
-              <Activity className="size-3.5 text-purple-400 shrink-0" />
-              <span className="font-medium">{t("dialog.rsi_oscillator")}</span>
-            </div>
-            <span className="text-[10px] text-muted-foreground">14</span>
-          </DropdownMenuCheckboxItem>
-
-          <DropdownMenuCheckboxItem
-            checked={volumeChecked}
-            onCheckedChange={onShowVolumeChange}
-            className="cursor-pointer text-xs rounded-lg py-1.5 pl-2.5 pr-8 flex items-center gap-2"
-          >
-            <BarChart2 className="size-3.5 text-muted-foreground shrink-0" />
-            <span className="font-medium">{t("dialog.volume_bars")}</span>
-          </DropdownMenuCheckboxItem>
-        </DropdownMenuGroup>
-
-        <DropdownMenuSeparator className="my-1" />
-
-        <DropdownMenuGroup>
-          <DropdownMenuLabel className="px-2.5 py-1 text-[11px] font-medium text-muted-foreground">
-            {t("dialog.overlays_grid")}
-          </DropdownMenuLabel>
-          <DropdownMenuCheckboxItem
-            checked={zonesChecked}
-            onCheckedChange={onShowZonesChange}
-            className="cursor-pointer text-xs rounded-lg py-1.5 pl-2.5 pr-8 flex items-center gap-2"
-          >
-            <Layers className="size-3.5 text-muted-foreground shrink-0" />
-            <span className="font-medium">{t("dialog.target_risk_zones")}</span>
-          </DropdownMenuCheckboxItem>
-
-          <DropdownMenuCheckboxItem
-            checked={gridChecked}
-            onCheckedChange={onShowGridChange}
-            className="cursor-pointer text-xs rounded-lg py-1.5 pl-2.5 pr-8 flex items-center gap-2"
-          >
-            <Grid className="size-3.5 text-muted-foreground shrink-0" />
-            <span className="font-medium">{t("dialog.grid_lines")}</span>
-          </DropdownMenuCheckboxItem>
-        </DropdownMenuGroup>
+        {groups.map((group) => (
+          <Fragment key={group.label}>
+            <DropdownMenuSeparator className="my-1" />
+            <DropdownMenuGroup>
+              <DropdownMenuLabel className="px-2.5 py-1 text-[11px] font-medium text-muted-foreground">
+                {group.label}
+              </DropdownMenuLabel>
+              {group.items.map((item) => (
+                <DropdownMenuCheckboxItem
+                  key={item.name}
+                  checked={item.checked}
+                  onCheckedChange={item.onChange}
+                  className="cursor-pointer text-xs rounded-lg py-1.5 pl-2.5 pr-8 flex items-center justify-between"
+                >
+                  <div className="flex items-center gap-2">
+                    {item.icon}
+                    <span className="font-medium">{item.name}</span>
+                  </div>
+                  {item.hint && (
+                    <span className="text-[10px] text-muted-foreground">
+                      {item.hint}
+                    </span>
+                  )}
+                </DropdownMenuCheckboxItem>
+              ))}
+            </DropdownMenuGroup>
+          </Fragment>
+        ))}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -436,9 +385,8 @@ export function TradeSetupChart({
   signal,
   assetType,
   currentPrice,
-  showEma = true,
-  showEma20 = showEma,
-  showEma50 = showEma,
+  showEma20 = true,
+  showEma50 = true,
   showEma200 = false,
   showBollingerBands = false,
   showVolume = false,
@@ -446,6 +394,8 @@ export function TradeSetupChart({
   showZones = true,
   showGrid = true,
   markers,
+  runner,
+  settings,
 }: TradeSetupChartProps) {
   const { t, i18n } = useTranslation();
   const [hoveredCandle, setHoveredCandle] = useState<number | null>(null);
@@ -455,6 +405,75 @@ export function TradeSetupChart({
   // null on touch (no hover) and when the cursor is off the plot.
   const [hoverY, setHoverY] = useState<number | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
+
+  // Measured plot box in CSS px; the SVG viewBox matches it 1:1.
+  const plotRef = useRef<HTMLDivElement | null>(null);
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  useEffect(() => {
+    const el = plotRef.current;
+    if (!el) return;
+    const observer = new ResizeObserver(([entry]) =>
+      setSize({
+        w: Math.round(entry.contentRect.width),
+        h: Math.round(entry.contentRect.height),
+      }),
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  const VB_W = size.w / UI_SCALE;
+  const VB_H = size.h / UI_SCALE;
+  const CHART_H = VB_H - PAD_T - PAD_B - AXIS_B;
+  const CHART_BOTTOM = CHART_TOP + CHART_H;
+
+  const model = useMemo(
+    () => buildTradeSetupModel(candles, plan, signal, currentPrice),
+    [candles, plan, signal, currentPrice],
+  );
+
+  // Levels drawn on the chart: the plan, plus a runner's rungs past TP3. A
+  // raised runner stop replaces the initial SL line and restyles the level it
+  // sits on ("SL ENTRY", "SL TP2"). The numeric cards keep `model.levels`.
+  const chartLevels = useMemo<SetupLevel[]>(() => {
+    if (!runner) return model.levels;
+    const levels = [
+      ...model.levels,
+      // Chart-only rungs: the numeric cards (with % and R) stay TP1-TP3.
+      ...runner.rungs.map<SetupLevel>(({ k, price }) => ({
+        key: `tp${k}`,
+        labelKey: `tp${k}`,
+        price,
+        pctFromCurrent: 0,
+        rMultiple: 0,
+        kind: "profit",
+      })),
+    ];
+    if (runner.stopRung == null) return levels;
+    const stopKey = runner.stopRung > 0 ? `tp${runner.stopRung}` : "entry";
+    const label = t("journal.close_marker_sl_at", {
+      level:
+        runner.stopRung > 0
+          ? `TP${runner.stopRung}`
+          : t("journal.entry_marker"),
+    });
+    return levels
+      .filter((lvl) => lvl.key !== "sl")
+      .map((lvl) =>
+        lvl.key === stopKey ? { ...lvl, kind: "risk", label } : lvl,
+      );
+  }, [model, runner, t]);
+
+  // Right price column auto-sizes to the widest level pill, so candles fill the
+  // rest of the width (minimal empty space on the right, mirroring the left).
+  const pillText = (lvl: SetupLevel) => lvl.label ?? lvl.key.toUpperCase();
+  const axisW =
+    Math.max(
+      40,
+      ...chartLevels.map((l) =>
+        pillWidth(pillText(l), formatPrice(l.price, assetType)),
+      ),
+    ) + 6;
+  const PROJ_X = VB_W - PAD_X - axisW;
 
   // ── Zoomable viewport ──────────────────────────────────────────────
   // The chart owns a window into the raw `candles` series: wheel = zoom
@@ -476,39 +495,25 @@ export function TradeSetupChart({
       : null;
   }, [markers, candles]);
 
-  const defaultViewport = useMemo(() => {
-    const len = candles.length;
-    if (len === 0) return { start: 0, span: 0 };
-    if (!focus) {
-      const span = Math.min(MAX_CANDLES, len);
-      return { start: len - span, span };
-    }
-    const entryIdx = nearestIdx(candles, focus.start);
-    const closeIdx = nearestIdx(candles, focus.end);
-    const tradeSpan = closeIdx - entryIdx + 1;
-    if (tradeSpan <= MAX_VISIBLE * 0.8) {
-      // Whole trade fits at native bars: frame it centered at ≤ ~80% width.
-      const span = Math.min(
-        len,
-        Math.max(MAX_CANDLES, Math.ceil(tradeSpan / 0.8)),
-      );
-      const center = (entryIdx + closeIdx) / 2;
-      const start = Math.min(
-        Math.max(Math.round(center - span / 2), 0),
-        len - span,
-      );
-      return { start, span };
-    }
-    // Trade longer than one frame can hold at native bars: anchor on the
-    // close (+ a little aftermath); the entry reads as the off-screen edge
-    // chevron and is reached by panning back.
-    const span = Math.min(len, MAX_VISIBLE);
-    const start = Math.min(
-      Math.max(Math.round(closeIdx + span * 0.1) - span, 0),
-      len - span,
-    );
-    return { start, span };
-  }, [candles, focus]);
+  // Same candle density everywhere: the frame holds as many bars as fit at
+  // BAR_W px each, so a long closed trade opens at its close instead of being
+  // squeezed in whole (the entry is reached by panning).
+  const frameSpan = Math.min(
+    Math.max(Math.round((PROJ_X - CHART_LEFT) / BAR_W), MIN_SPAN),
+    MAX_VISIBLE,
+  );
+  const defaultViewport = useMemo(
+    () =>
+      defaultFrame(
+        candles.length,
+        frameSpan,
+        focus && {
+          entryIdx: nearestIdx(candles, focus.start),
+          closeIdx: nearestIdx(candles, focus.end),
+        },
+      ),
+    [candles, focus, frameSpan],
+  );
 
   // null = follow the default frame; set once the user zooms/pans. A new data
   // series (other symbol / window mode) snaps back to the default frame — the
@@ -532,6 +537,11 @@ export function TradeSetupChart({
     () => candles.slice(vp.start, vp.start + vp.span),
     [candles, vp.start, vp.span],
   );
+
+  // Exchange-style last price: a tag on the axis for the latest candle, colored
+  // by its direction, shown at any pan (pinned to the edge like a level when
+  // the price is off-scale).
+  const lastCandle = candles.at(-1);
 
   // Seed against the complete series so panning/zooming never changes the
   // indicator value at a candle; the viewport only chooses which values draw.
@@ -608,40 +618,29 @@ export function TradeSetupChart({
     return max;
   }, [view]);
 
-  // The price domain refits to whatever is visible (plus every plan level).
-  const model = useMemo(
-    () => buildTradeSetupModel(view, plan, signal, currentPrice),
-    [view, plan, signal, currentPrice],
-  );
-
+  // The price domain refits to what is visible: candles, drawn indicators and
+  // a nearby level beyond each side. Farther levels are pinned to the plot
+  // edge instead of squashing the candles.
   const priceDomain = useMemo(() => {
-    const fastEmas = showEma20 ? visibleEma.fast : [];
-    const slowEmas = showEma50 ? visibleEma.slow : [];
-    const macroEmas = showEma200 ? visibleEma.macro : [];
-    const bbUpper = showBollingerBands ? visibleBb.upper : [];
-    const bbLower = showBollingerBands ? visibleBb.lower : [];
-    const emaPrices = [
-      ...fastEmas,
-      ...slowEmas,
-      ...macroEmas,
-      ...bbUpper,
-      ...bbLower,
-    ].filter(
-      (value): value is number => value !== null && Number.isFinite(value),
+    const visibleSeries = [
+      ...(showEma20 ? visibleEma.fast : []),
+      ...(showEma50 ? visibleEma.slow : []),
+      ...(showEma200 ? visibleEma.macro : []),
+      ...(showBollingerBands ? visibleBb.upper : []),
+      ...(showBollingerBands ? visibleBb.lower : []),
+    ].filter((value): value is number => value !== null);
+    return focusPriceDomain(
+      [...view.flatMap((candle) => [candle.high, candle.low]), ...visibleSeries],
+      chartLevels.map((lvl) => lvl.price),
+      // plot-height share of one pinned pill (+2px gap)
+      (PILL_H + 2) / CHART_H,
+      lastCandle?.close,
     );
-    if (emaPrices.length === 0) {
-      return { min: model.priceMin, max: model.priceMax };
-    }
-    const min = Math.min(model.priceMin, ...emaPrices);
-    const max = Math.max(model.priceMax, ...emaPrices);
-    if (min === model.priceMin && max === model.priceMax) {
-      return { min, max };
-    }
-    const pad = (max - min) * 0.02 || 1;
-    return { min: Math.max(0, min - pad), max: max + pad };
   }, [
-    model.priceMax,
-    model.priceMin,
+    CHART_H,
+    chartLevels,
+    lastCandle,
+    view,
     showEma20,
     showEma50,
     showEma200,
@@ -656,7 +655,7 @@ export function TradeSetupChart({
   const chartRef = useRef<HTMLDivElement | null>(null);
   const vpRef = useRef(vp);
   const lenRef = useRef(candles.length);
-  const projXRef = useRef(VB_W);
+  const projXRef = useRef(0);
   const dragRef = useRef<{
     pointerId: number;
     lastX: number;
@@ -732,7 +731,7 @@ export function TradeSetupChart({
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
-  }, [applyViewport]);
+  }, [applyViewport, VB_W, CHART_BOTTOM]);
 
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (lenRef.current === 0) return;
@@ -781,10 +780,9 @@ export function TradeSetupChart({
       drag.lastX = e.clientX;
       setHoverY(null); // panning: no crosshair
     }
-    const rect = el.getBoundingClientRect();
     const cur = vpRef.current;
     // px → fraction of the candle plot area → raw-candle shift.
-    const plotPx = (rect.width * (projXRef.current - CHART_LEFT)) / VB_W;
+    const plotPx = (projXRef.current - CHART_LEFT) * UI_SCALE;
     const shift = Math.round((-(e.clientX - drag.lastX) / plotPx) * cur.span);
     if (shift !== 0) {
       drag.lastX = e.clientX;
@@ -802,25 +800,13 @@ export function TradeSetupChart({
     dragRef.current = null;
     // Touch has no hover: a clean tap (no drag) inspects the candle under it.
     if (!drag.moved && e.pointerType === "touch" && slot > 0) {
-      const el = chartRef.current;
-      if (!el) return;
-      const rect = el.getBoundingClientRect();
-      const vbX = ((e.clientX - rect.left) / rect.width) * VB_W;
-      const idx = Math.floor((vbX - CHART_LEFT) / slot);
+      const point = svgPoint(svgRef.current, e.clientX, e.clientY);
+      if (!point) return;
+      const idx = Math.floor((point.x - CHART_LEFT) / slot);
       setHoveredCandle(idx >= 0 && idx < view.length ? idx : null);
     }
   };
 
-  // Right price column auto-sizes to the widest level pill, so candles fill the
-  // rest of the width (minimal empty space on the right, mirroring the left).
-  const axisW =
-    Math.max(
-      40,
-      ...model.levels.map((l) =>
-        pillWidth(l.key.toUpperCase(), formatPrice(l.price, assetType)),
-      ),
-    ) + 6;
-  const PROJ_X = VB_W - PAD_X - axisW;
   useEffect(() => {
     projXRef.current = PROJ_X;
   });
@@ -829,7 +815,7 @@ export function TradeSetupChart({
     (price: number) =>
       CHART_TOP +
       (1 - priceToRatio(price, priceDomain.min, priceDomain.max)) * CHART_H,
-    [priceDomain.min, priceDomain.max],
+    [priceDomain.min, priceDomain.max, CHART_H],
   );
 
   // Inverse of y(): the price at a chart Y — for the crosshair price pill.
@@ -877,20 +863,15 @@ export function TradeSetupChart({
     return topPath ? topPath + bottomPath + " Z" : "";
   }, [showBollingerBands, visibleBb.upper, visibleBb.lower, slot, y]);
 
-  const rsiPath = useMemo(() => {
-    if (!showRsi) return "";
-    const panelTop = CHART_BOTTOM - CHART_H * 0.25;
-    const panelH = CHART_H * 0.22;
-    let path = "";
-    for (let i = 0; i < visibleRsi.length; i++) {
-      const rsi = visibleRsi[i];
-      if (rsi === null || !Number.isFinite(rsi)) continue;
-      const x = CHART_LEFT + (i + 0.5) * slot;
-      const rsiY = panelTop + (1 - rsi / 100) * panelH;
-      path += `${path ? " L" : "M"}${x} ${rsiY}`;
-    }
-    return path;
-  }, [showRsi, visibleRsi, slot]);
+  const rsiTop = CHART_BOTTOM - CHART_H * 0.25;
+  const rsiH = CHART_H * 0.22;
+  const rsiY = (rsi: number) => rsiTop + (1 - rsi / 100) * rsiH;
+  let rsiPath = "";
+  for (let i = 0; showRsi && i < visibleRsi.length; i++) {
+    const rsi = visibleRsi[i];
+    if (rsi === null || !Number.isFinite(rsi)) continue;
+    rsiPath += `${rsiPath ? " L" : "M"}${CHART_LEFT + (i + 0.5) * slot} ${rsiY(rsi)}`;
+  }
 
   const candleGeo = view.map((c, i) => {
     const cx = CHART_LEFT + (i + 0.5) * slot;
@@ -908,13 +889,6 @@ export function TradeSetupChart({
       candle: c,
     };
   });
-
-  const zone = (from: number, to: number) => {
-    const top = Math.min(y(from), y(to));
-    return { top, height: Math.abs(y(from) - y(to)) };
-  };
-  const profit = zone(model.profitZone.from, model.profitZone.to);
-  const risk = zone(model.riskZone.from, model.riskZone.to);
 
   const hovered = hoveredCandle != null ? candleGeo[hoveredCandle] : null;
 
@@ -947,6 +921,24 @@ export function TradeSetupChart({
       })()
     : null;
 
+  // Legend value slots sized for the widest value in the whole series (with
+  // tabular digits), so hovering never reflows the strip or moves the chart.
+  const legendCh = useMemo(() => {
+    const longest = (values: string[]) =>
+      Math.max(1, ...values.map((value) => value.length));
+    return {
+      price: longest(
+        candles.flatMap((c) => [
+          formatPrice(c.high, assetType),
+          formatPrice(c.low, assetType),
+        ]),
+      ),
+      volume: longest(
+        candles.map((c) => (c.volume > 0 ? formatVolume(c.volume) : "—")),
+      ),
+    };
+  }, [candles, assetType]);
+
   // OHLC legend strip (TradingView pattern): a FIXED line above the plot that
   // shows the inspected candle — or the latest visible one when idle — so the
   // reading position never moves and no candle is ever covered by a tooltip.
@@ -965,6 +957,63 @@ export function TradeSetupChart({
       : CHART_LEFT + (m.candleIndex + 0.5) * slot,
     py: y(m.price),
   }));
+
+  const zone = (from: number, to: number) => ({
+    top: Math.min(y(from), y(to)),
+    height: Math.abs(y(from) - y(to)),
+  });
+  const profit = zone(
+    model.profitZone.from,
+    runner?.rungs.at(-1)?.price ?? model.profitZone.to,
+  );
+  // A raised runner stop means the entry → initial-SL band is no longer risk.
+  const risk =
+    runner?.stopRung == null
+      ? zone(model.riskZone.from, model.riskZone.to)
+      : null;
+
+  // Axis labels: in-range levels and the last price at their price, pinned
+  // ones stacked at the edge (farthest at the very edge, keeping price order);
+  // spread apart so no label hides another.
+  const pinY = (above: number, below: number) => {
+    const stackIdx =
+      above >= 0
+        ? priceDomain.pinnedAbove.length - 1 - above
+        : priceDomain.pinnedBelow.length - 1 - below;
+    const stack = stackIdx * (PILL_H + 2) + 2 + PILL_H / 2;
+    return above >= 0 ? CHART_TOP + stack : CHART_BOTTOM - stack;
+  };
+  const levelMarks = chartLevels.flatMap((lvl) => {
+    const above = priceDomain.pinnedAbove.indexOf(lvl.price);
+    const below = priceDomain.pinnedBelow.indexOf(lvl.price);
+    const pinned = above >= 0 || below >= 0;
+    if (!pinned && (lvl.price < priceDomain.lo || lvl.price > priceDomain.hi)) {
+      return [];
+    }
+    const lineY = pinned ? null : y(lvl.price);
+    return [
+      { lvl, lineY, pillY: lineY ?? pinY(above, below), dir: above >= 0 ? -1 : 1 },
+    ];
+  });
+  // The last price pins after any level at the same price (stable sort).
+  const lastAbove = lastCandle
+    ? priceDomain.pinnedAbove.lastIndexOf(lastCandle.close)
+    : -1;
+  const lastBelow = lastCandle
+    ? priceDomain.pinnedBelow.lastIndexOf(lastCandle.close)
+    : -1;
+  const lastPinned = lastAbove >= 0 || lastBelow >= 0;
+  const lastY = !lastCandle
+    ? null
+    : lastPinned
+      ? pinY(lastAbove, lastBelow)
+      : y(lastCandle.close);
+  const pillYs = spreadLabels(
+    [...levelMarks.map((m) => m.pillY), ...(lastY === null ? [] : [lastY])],
+    PILL_H + 2,
+    CHART_TOP + PILL_H / 2,
+    CHART_BOTTOM - PILL_H / 2,
+  );
 
   // Label side per marker by price rank (top half above, bottom half below) so
   // nearby entry/close badges fan apart; deterministic on ties; single = below.
@@ -991,27 +1040,30 @@ export function TradeSetupChart({
         onPointerLeave={onPointerLeave}
         onDoubleClick={() => setViewport(null)}
       >
-        {/* Back-to-default-frame affordance: appears once the user has
-            zoomed/panned away (same action as double-clicking the chart). */}
-        {viewport !== null && (
-          <Button
-            type="button"
-            variant="link"
-            size="icon"
-            onClick={() => setViewport(null)}
-            onPointerDown={(e) => e.stopPropagation()}
-            onDoubleClick={(e) => e.stopPropagation()}
-            title={t("dialog.chart_restore")}
-            aria-label={t("dialog.chart_restore")}
-            className="absolute right-2 top-2 z-10 h-7 w-7 text-muted-foreground transition-colors flex items-center justify-center hover:text-primary hover:bg-muted cursor-pointer"
-          >
-            <RefreshCw className="h-4 w-4" />
-          </Button>
-        )}
+        {/* Chart controls, top-right: reset (once zoomed/panned away, same
+            as a double-click on the chart) left of the settings menu. */}
+        <div
+          className="absolute right-2 top-2 z-10 flex items-center gap-1"
+          onPointerDown={(e) => e.stopPropagation()}
+          onDoubleClick={(e) => e.stopPropagation()}
+        >
+          {viewport !== null && (
+            <Button
+              type="button"
+              variant="link"
+              size="icon"
+              onClick={() => setViewport(null)}
+              title={t("dialog.chart_restore")}
+              aria-label={t("dialog.chart_restore")}
+              className={CHART_CONTROL}
+            >
+              <RefreshCw className="h-4 w-4" />
+            </Button>
+          )}
+          {settings}
+        </div>
         <Card className="overflow-hidden border border-border bg-muted/50">
-          {/* @container so the HTML legend can size its font in cqw to match
-              the SVG text, which scales with the same width (viewBox 760). */}
-          <CardContent className="@container">
+          <CardContent>
             {legendCandle &&
               (() => {
                 const up = legendCandle.close >= legendCandle.open;
@@ -1024,66 +1076,52 @@ export function TradeSetupChart({
                 const dirColor = up ? "text-emerald-400" : "text-rose-400";
                 return (
                   <div
-                    className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 leading-none pr-9"
-                    style={{
-                      // Line the strip up with the plot's left edge (CHART_LEFT
-                      // inside the same-width SVG below), not the card padding.
-                      paddingLeft: `${(CHART_LEFT / VB_W) * 100}%`,
-                      // Match the SVG's fontSize=11: the SVG (w-full, viewBox
-                      // 760) renders text at 11·W/760 px, and 100cqw == W here.
-                      fontSize: `calc(100cqw / ${VB_W} * 11)`,
-                    }}
+                    className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 pr-16 text-[8.8px] leading-none tabular-nums"
+                    // Line the strip up with the plot's left edge, at the
+                    // same scale as the SVG labels; pr-16 clears the controls.
+                    style={{ paddingLeft: CHART_LEFT * UI_SCALE }}
                   >
-                    <span className="whitespace-nowrap text-muted-foreground">
-                      {formatDayMonth(legendCandle.timestamp, i18n.language)}{" "}
-                      {formatClock(legendCandle.timestamp)}
+                    {/* The candle's % change leads the OHLCV stats (matches the
+                        share card). Fixed-width slots keep every value in
+                        place while hovering. */}
+                    <span
+                      className={cn("inline-block whitespace-nowrap", dirColor)}
+                      style={{ minWidth: "7ch" }}
+                    >
+                      {chg >= 0 ? "+" : ""}
+                      {chg.toFixed(2)}%
                     </span>
-                    {/* The candle's % change reads as an OHLV stat, not part of
-                        the timestamp — lead the stats group with it so it sits a
-                        full group-gap from the date (matches the share card). */}
-                    <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                      <span className={cn("whitespace-nowrap", dirColor)}>
-                        {chg >= 0 ? "+" : ""}
-                        {chg.toFixed(2)}%
+                    {[
+                      { label: t("dialog.ohlc_open"), value: formatPrice(legendCandle.open, assetType), ch: legendCh.price },
+                      { label: t("dialog.ohlc_high"), value: formatPrice(legendCandle.high, assetType), ch: legendCh.price, className: "text-emerald-400" },
+                      { label: t("dialog.ohlc_low"), value: formatPrice(legendCandle.low, assetType), ch: legendCh.price, className: "text-rose-400" },
+                      { label: t("dialog.ohlc_close"), value: formatPrice(legendCandle.close, assetType), ch: legendCh.price, className: dirColor },
+                      // Yahoo often has no volume for a crypto intraday
+                      // candle (a genuine 24/7 zero is impossible), so show
+                      // "—" for a missing bar instead of a misleading "0".
+                      { label: t("table.volume").toUpperCase(), value: legendCandle.volume > 0 ? formatVolume(legendCandle.volume) : "—", ch: legendCh.volume },
+                    ].map(({ label, value, ch, className }) => (
+                      <span key={label} className="whitespace-nowrap">
+                        <span className="text-muted-foreground">{label} </span>
+                        <span
+                          className={cn("inline-block", className)}
+                          style={{ minWidth: `${ch}ch` }}
+                        >
+                          {value}
+                        </span>
                       </span>
-                      <LegendStat
-                        label={t("dialog.ohlc_open")}
-                        value={formatPrice(legendCandle.open, assetType)}
-                      />
-                      <LegendStat
-                        label={t("dialog.ohlc_high")}
-                        value={formatPrice(legendCandle.high, assetType)}
-                        valueClassName="text-emerald-400"
-                      />
-                      <LegendStat
-                        label={t("dialog.ohlc_low")}
-                        value={formatPrice(legendCandle.low, assetType)}
-                        valueClassName="text-rose-400"
-                      />
-                      <LegendStat
-                        label={t("dialog.ohlc_close")}
-                        value={formatPrice(legendCandle.close, assetType)}
-                        valueClassName={dirColor}
-                      />
-                      <LegendStat
-                        label={t("table.volume").toUpperCase()}
-                        // Yahoo often has no volume for a crypto intraday
-                        // candle (a genuine 24/7 zero is impossible), so show
-                        // "—" for a missing bar instead of a misleading "0".
-                        value={
-                          legendCandle.volume > 0
-                            ? formatVolume(legendCandle.volume)
-                            : "—"
-                        }
-                      />
-                    </span>
+                    ))}
                   </div>
                 );
               })()}
+            <div ref={plotRef} className={PLOT_HEIGHT}>
+              {VB_W > 0 && (
             <svg
               ref={svgRef}
+              width={size.w}
+              height={size.h}
               viewBox={`0 0 ${VB_W} ${VB_H}`}
-              className="block h-auto w-full"
+              className="block"
               role="img"
             >
               {/* exchange-style brand watermark: RABALABA, big and faint,
@@ -1094,7 +1132,7 @@ export function TradeSetupChart({
                 textAnchor="middle"
                 dominantBaseline="central"
                 className="select-none"
-                fontSize={54}
+                fontSize={Math.min(54, VB_W / 9)}
                 fontWeight={900}
                 letterSpacing="0.02em"
                 opacity={0.07}
@@ -1102,8 +1140,20 @@ export function TradeSetupChart({
                 <tspan className="fill-foreground">RABALABA</tspan>
               </text>
 
-              {/* price axis: horizontal gridlines + right-gutter labels */}
-              {priceTicks(priceDomain.min, priceDomain.max).map((p, i) => {
+              {/* price axis: horizontal gridlines + right-gutter labels; the
+                  band holding pinned level pills gets no ticks. */}
+              {niceTicks(
+                priceDomain.min,
+                priceDomain.max,
+                Math.max(3, Math.round(CHART_H / 64)),
+              )
+                .filter(
+                  (p) =>
+                    (p >= priceDomain.lo || !priceDomain.pinnedBelow.length) &&
+                    (p <= priceDomain.hi || !priceDomain.pinnedAbove.length) &&
+                    pillYs.every((py) => Math.abs(y(p) - py) > PILL_H / 2 + 2),
+                )
+                .map((p, i) => {
                 const py = y(p);
                 return (
                   <g key={`price-tick-${i}`}>
@@ -1133,7 +1183,10 @@ export function TradeSetupChart({
               })}
 
               {/* date axis: vertical gridlines + bottom labels */}
-              {dateTickIndices(view.length).map((idx, i, arr) => {
+              {dateTickIndices(
+                view.length,
+                Math.max(2, Math.floor((PROJ_X - CHART_LEFT) / 72)),
+              ).map((idx, i, arr) => {
                 const cx = candleGeo[idx].cx;
                 const anchor =
                   i === 0 ? "start" : i === arr.length - 1 ? "end" : "middle";
@@ -1173,13 +1226,15 @@ export function TradeSetupChart({
                     height={profit.height}
                     className="fill-emerald-400/10"
                   />
-                  <rect
-                    x={CHART_LEFT}
-                    y={risk.top}
-                    width={PROJ_X - CHART_LEFT}
-                    height={risk.height}
-                    className="fill-rose-400/10"
-                  />
+                  {risk && (
+                    <rect
+                      x={CHART_LEFT}
+                      y={risk.top}
+                      width={PROJ_X - CHART_LEFT}
+                      height={risk.height}
+                      className="fill-rose-400/10"
+                    />
+                  )}
                 </>
               )}
 
@@ -1319,47 +1374,30 @@ export function TradeSetupChart({
                 <g className="pointer-events-none">
                   <rect
                     x={CHART_LEFT}
-                    y={CHART_BOTTOM - CHART_H * 0.25}
+                    y={rsiTop}
                     width={PROJ_X - CHART_LEFT}
-                    height={CHART_H * 0.22}
+                    height={rsiH}
                     className="fill-background/85 stroke-border/50"
                     strokeWidth={1}
                     rx={4}
                   />
-                  <line
-                    x1={CHART_LEFT}
-                    y1={
-                      CHART_BOTTOM -
-                      CHART_H * 0.25 +
-                      (1 - 0.7) * (CHART_H * 0.22)
-                    }
-                    x2={PROJ_X}
-                    y2={
-                      CHART_BOTTOM -
-                      CHART_H * 0.25 +
-                      (1 - 0.7) * (CHART_H * 0.22)
-                    }
-                    className="stroke-rose-400/60"
-                    strokeWidth={1}
-                    strokeDasharray="2 2"
-                  />
-                  <line
-                    x1={CHART_LEFT}
-                    y1={
-                      CHART_BOTTOM -
-                      CHART_H * 0.25 +
-                      (1 - 0.3) * (CHART_H * 0.22)
-                    }
-                    x2={PROJ_X}
-                    y2={
-                      CHART_BOTTOM -
-                      CHART_H * 0.25 +
-                      (1 - 0.3) * (CHART_H * 0.22)
-                    }
-                    className="stroke-emerald-400/60"
-                    strokeWidth={1}
-                    strokeDasharray="2 2"
-                  />
+                  {(
+                    [
+                      [70, "stroke-rose-400/60"],
+                      [30, "stroke-emerald-400/60"],
+                    ] as const
+                  ).map(([level, color]) => (
+                    <line
+                      key={level}
+                      x1={CHART_LEFT}
+                      y1={rsiY(level)}
+                      x2={PROJ_X}
+                      y2={rsiY(level)}
+                      className={color}
+                      strokeWidth={1}
+                      strokeDasharray="2 2"
+                    />
+                  ))}
                   {rsiPath && (
                     <path
                       d={rsiPath}
@@ -1369,7 +1407,7 @@ export function TradeSetupChart({
                   )}
                   <text
                     x={CHART_LEFT + 6}
-                    y={CHART_BOTTOM - CHART_H * 0.25 + 12}
+                    y={rsiTop + 12}
                     className="fill-muted-foreground text-[9px] font-mono"
                   >
                     RSI (14)
@@ -1377,10 +1415,17 @@ export function TradeSetupChart({
                 </g>
               )}
 
-              {/* level lines + labels */}
-              {model.levels.map((lvl) => {
-                const ly = y(lvl.price);
+              {/* level lines + labels. Levels beyond the focus range stack at
+                  the plot edge as a pill + chevron (no line). */}
+              {levelMarks.map(({ lvl, lineY, dir }, i) => {
+                const py = pillYs[i];
                 const active = hoveredLevel === lvl.key;
+                // combined level + price badge with a divider
+                const cells: PillCell[] = [
+                  { text: pillText(lvl), emphasis: true },
+                  { text: formatPrice(lvl.price, assetType) },
+                ];
+                const bx = VB_W - PAD_X - pillCellsWidth(cells);
                 return (
                   <g
                     key={lvl.key}
@@ -1388,41 +1433,40 @@ export function TradeSetupChart({
                     onMouseEnter={() => setHoveredLevel(lvl.key)}
                     onMouseLeave={() => setHoveredLevel(null)}
                   >
-                    {/* invisible thick hit-line */}
-                    <line
-                      x1={CHART_LEFT}
-                      y1={ly}
-                      x2={PROJ_X}
-                      y2={ly}
-                      stroke="transparent"
-                      strokeWidth={12}
-                    />
-                    <line
-                      x1={CHART_LEFT}
-                      y1={ly}
-                      x2={PROJ_X}
-                      y2={ly}
-                      className="stroke-current"
-                      strokeWidth={active ? 2 : 1}
-                      strokeDasharray={lvl.kind === "entry" ? "1 0" : "5 4"}
-                      opacity={active ? 1 : 0.85}
-                    />
-                    {/* combined level + price badge with a divider */}
-                    {(() => {
-                      const cells: PillCell[] = [
-                        { text: lvl.key.toUpperCase(), emphasis: true },
-                        { text: formatPrice(lvl.price, assetType) },
-                      ];
-                      const bx = VB_W - PAD_X - pillCellsWidth(cells);
-                      return (
-                        <ChartPill
-                          cells={cells}
-                          x={bx}
-                          cy={ly}
-                          opacity={active ? 1 : 0.95}
+                    {lineY === null ? (
+                      <polygon
+                        points={`${bx - 7},${py + dir * 4} ${bx - 11},${py - dir * 3} ${bx - 3},${py - dir * 3}`}
+                        className="fill-current"
+                      />
+                    ) : (
+                      <>
+                        {/* invisible thick hit-line */}
+                        <line
+                          x1={CHART_LEFT}
+                          y1={lineY}
+                          x2={PROJ_X}
+                          y2={lineY}
+                          stroke="transparent"
+                          strokeWidth={12}
                         />
-                      );
-                    })()}
+                        <line
+                          x1={CHART_LEFT}
+                          y1={lineY}
+                          x2={PROJ_X}
+                          y2={lineY}
+                          className="stroke-current"
+                          strokeWidth={active ? 2 : 1}
+                          strokeDasharray={lvl.kind === "entry" ? "1 0" : "5 4"}
+                          opacity={active ? 1 : 0.85}
+                        />
+                      </>
+                    )}
+                    <ChartPill
+                      cells={cells}
+                      x={bx}
+                      cy={py}
+                      opacity={active ? 1 : 0.95}
+                    />
                   </g>
                 );
               })}
@@ -1540,6 +1584,62 @@ export function TradeSetupChart({
                 );
               })}
 
+              {lastCandle &&
+                lastY !== null &&
+                (() => {
+                  const ly = lastY;
+                  const py = pillYs[levelMarks.length];
+                  const text = formatPrice(lastCandle.close, assetType);
+                  const w = pillCellWidth(text);
+                  const bx = VB_W - PAD_X - w;
+                  const dir = lastAbove >= 0 ? -1 : 1;
+                  const up = lastCandle.close >= lastCandle.open;
+                  return (
+                    <g
+                      className={cn(
+                        "pointer-events-none",
+                        up ? PALETTE.positive.text : PALETTE.negative.text,
+                      )}
+                    >
+                      {lastPinned ? (
+                        <polygon
+                          points={`${bx - 7},${py + dir * 4} ${bx - 11},${py - dir * 3} ${bx - 3},${py - dir * 3}`}
+                          className="fill-current"
+                        />
+                      ) : (
+                        <line
+                          x1={CHART_LEFT}
+                          y1={ly}
+                          x2={PROJ_X}
+                          y2={ly}
+                          className="stroke-current"
+                          strokeWidth={1}
+                          strokeDasharray="1 3"
+                        />
+                      )}
+                      <rect
+                        x={bx}
+                        y={py - PILL_H / 2}
+                        width={w}
+                        height={PILL_H}
+                        rx={3}
+                        className="fill-current"
+                      />
+                      <text
+                        x={VB_W - PAD_X - w / 2}
+                        y={py}
+                        textAnchor="middle"
+                        dominantBaseline="central"
+                        className="fill-background"
+                        fontSize={12}
+                        fontWeight={600}
+                      >
+                        {text}
+                      </text>
+                    </g>
+                  );
+                })()}
+
               {/* candle hover hit areas */}
               {candleGeo.map((g, i) => (
                 <rect
@@ -1598,6 +1698,8 @@ export function TradeSetupChart({
                 </g>
               )}
             </svg>
+              )}
+            </div>
           </CardContent>
         </Card>
       </div>
@@ -1677,23 +1779,5 @@ export function TradeSetupChart({
         ))}
       </div>
     </div>
-  );
-}
-
-/** One legend-strip stat: muted single-letter label + mono value inline. */
-function LegendStat({
-  label,
-  value,
-  valueClassName,
-}: {
-  label: string;
-  value: string;
-  valueClassName?: string;
-}) {
-  return (
-    <span className="whitespace-nowrap">
-      <span className="text-muted-foreground">{label} </span>
-      <span className={valueClassName}>{value}</span>
-    </span>
   );
 }

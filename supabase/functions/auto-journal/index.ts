@@ -21,6 +21,8 @@ import {
   ALL_BENCHMARK_SYMBOLS,
   adaptYahooChart,
   buildEngineContexts,
+  historyNeeded,
+  normalizeYahooCandles,
   runAutoJournal,
   signalEpisodeKey,
   buildAutoJournalAlerts,
@@ -62,6 +64,30 @@ async function fetchChart(symbol: string) {
   if (!res.ok) return null;
   const json = await res.json();
   return json?.chart?.result?.[0] ?? null;
+}
+
+/** 1h candles since `sinceMs`, for a position older than the 60d window.
+ *  Yahoo may silently coarsen a long span, so anything but 1h is rejected. */
+async function fetchHistorySince(symbol: string, sinceMs: number) {
+  try {
+    const period1 = Math.floor(sinceMs / 1000) - 2 * 3600;
+    const period2 = Math.floor(Date.now() / 1000);
+    const url = `${YAHOO}/${encodeURIComponent(symbol)}?period1=${period1}&period2=${period2}&interval=${INTERVAL}&includePrePost=false&_=${Date.now()}`;
+    const res = await fetch(url, {
+      headers: { "User-Agent": UA, "Cache-Control": "no-cache", Pragma: "no-cache" },
+      cache: "no-store",
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    });
+    if (!res.ok) return null;
+    const chart = (await res.json())?.chart?.result?.[0];
+    if (chart?.meta?.dataGranularity !== INTERVAL) return null;
+    return normalizeYahooCandles(chart.indicators?.quote?.[0], chart.timestamp, {
+      requireTimestamps: true,
+      requirePhysical: true,
+    });
+  } catch {
+    return null;
+  }
 }
 
 /** Fetch + adapt one symbol → UnifiedAsset. Per-symbol errors never fail the run. */
@@ -286,6 +312,18 @@ Deno.serve(async (req: Request) => {
   // Top-down contexts, computed once (same derive* the app uses).
   const contexts = buildEngineContexts(assetBySymbol);
 
+  // Positions older than the 60d window replay from their entry bar. After a
+  // failed fetch the core leaves that trade untouched until a later run.
+  const historyBySymbol: Record<string, unknown[]> = {};
+  await mapPool(
+    Object.entries(historyNeeded(assets, openRows ?? [])),
+    FETCH_CONCURRENCY,
+    async ([symbol, sinceMs]) => {
+      const candles = await fetchHistorySince(symbol, sinceMs as number);
+      if (candles?.length) historyBySymbol[symbol] = candles;
+    },
+  );
+
   // Claim only after market-data IO succeeds. A transient proxy outage can now
   // retry the same slot instead of burning it before any decision was possible.
   if (pendingSlotStart) {
@@ -306,7 +344,7 @@ Deno.serve(async (req: Request) => {
   const { inserts, closures, progressUpdates, signalStateUpdates } = runAutoJournal(
     assets,
     openRows ?? [],
-    { contexts, signalStates: signalStates ?? [] },
+    { contexts, signalStates: signalStates ?? [], historyBySymbol },
   );
 
   let emitError: string | null = null;

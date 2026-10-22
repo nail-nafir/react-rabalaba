@@ -564,7 +564,7 @@
     "last_access": "Last Access",
     "disclaimer": "Risk Disclaimer",
     "change_methodology": "Price change percentage over the last 24 hours.",
-    "suppressed_hint": "Strong directional lean held to NEUTRAL by the no-trade filter (choppy or counter-trend market).",
+    "suppressed_hint": "Strong directional lean held to NEUTRAL by the no-trade filter (choppy or counter-trend market, short history, or a stop too tight for costs).",
     "successrate": "Success Rate",
     "successrate_methodology": "Winning trade ratio for this symbol. Breakeven trades are excluded.",
     "successrate_loading": "Loading success-rate data.",
@@ -754,7 +754,9 @@
     "suppressed_badge": "Held",
     "suppressed_note": "Grade {{tier}} direction is actually super solid but got filtered to neutral because {{reason}}. Signal is good but market has not given the green light for entry.",
     "suppressed_reason_chop": "volatility is super dry now",
-    "suppressed_reason_countertrend": "big trend is disagreeing"
+    "suppressed_reason_countertrend": "big trend is disagreeing",
+    "suppressed_reason_history": "this asset's price history is still too short",
+    "suppressed_reason_cost": "the stop is too tight for the trading costs"
   },
   "disclaimer": {
     "confirm": "Read and understood the risk disclosure",
@@ -1770,8 +1772,8 @@
       "equal_highs": "EQUAL HIGHS",
       "inverse_cup": "INVERSE CUP (DISTRIBUTION)",
       "tp1_close": "TP1 (50%)",
-      "tp2_close": "TP2 (30%)",
-      "tp3_close": "TP3 (20%)",
+      "tp2_close": "TP2",
+      "tp3_close": "TP3 (RUNNER)",
       "breakeven": "BREAKEVEN",
       "choppy": "CHOPPY",
       "win_2r": "WIN +2R",
@@ -2548,7 +2550,8 @@
             "Fixed percentage stops (e.g. always 2% or $1) fail because market volatility changes constantly across different market regimes.",
             "Average True Range (ATR, 14-period) measures the true market noise and average candle expansion.",
             "RabaLaba places the stop at whichever is farther from entry: 1.5x ATR, or the nearest swing low (swing high for shorts) plus a small ATR buffer.",
-            "Position Sizing Formula: Position Size = (Account Capital × Risk %) / |Entry Price − Stop Loss Price|."
+            "Position Sizing Formula: Position Size = (Account Capital × Risk %) / |Entry Price − Stop Loss Price|.",
+            "A signal is held when the round trip trading cost exceeds 10% of the stop distance, because a stop that tight gets eaten by costs."
           ],
           "formula_or_setup": "Long Stop = min(Entry − 1.5 × ATR, Swing Low − buffer). Position Units = (Account × Risk %) / |Entry − Stop|.",
           "action_checklist": [
@@ -2561,23 +2564,23 @@
           "pro_tip": "Professional traders do not focus on how much they can make; they focus exclusively on position sizing and managing downside risk."
         },
         "partial_take_profit": {
-          "title": "TP1, TP2, TP3 and Partial Take Profit",
-          "summary": "How RabaLaba manages an open trade: take profit in three steps and raise the stop after each target.",
+          "title": "TP1, TP2, TP3 and the Runner",
+          "summary": "How RabaLaba manages an open trade: secure 50% at TP1, then let the rest run as a runner with a stop that steps up.",
           "key_principles": [
-            "TP1 sits at the nearest opposing structure, between 1R and 4R away (1.5R to 2R when no structure is close). TP2 = TP1 + 1R and TP3 = TP1 + 2R.",
-            "Close 50% at TP1, 30% at TP2, and the last 20% at TP3.",
-            "After TP1 the stop moves to entry (breakeven). After TP2 it moves to TP1.",
+            "TP1 sits at the nearest opposing structure, between 1R and 4R away (1.5R to 2R when no structure is close). TP2 = TP1 + 1R and TP3 = TP1 + 2R, and the ladder keeps going every 1R.",
+            "Close 50% at TP1. The other 50% becomes a runner with no final target, so profit can follow a long trend.",
+            "After TP1 the stop moves to entry and stays there until TP3. After TP3 it rises to TP1, then climbs one rung each time a new rung is reached.",
             "Scaling out raises the win rate but trims the average win, so judge it by expectancy, not win rate alone."
           ],
-          "formula_or_setup": "Blended R = 0.5 × TP1 R + 0.3 × TP2 R + 0.2 × TP3 R. Example with TP1 at 2R: all targets hit = 2.7R. TP1 then breakeven = 1.0R.",
+          "formula_or_setup": "Blended R = 0.5 × TP1 R + 0.5 × runner exit R. Example with TP1 at 2R: TP1 then breakeven = 1.0R. A runner that reaches TP5 (6R) and then stops out at TP3 (4R) = 1.0R + 2.0R = 3.0R.",
           "action_checklist": [
             "Note TP1, TP2, TP3, and the stop before entry.",
             "Take 50% off at TP1 and move the stop to entry.",
-            "Take 30% off at TP2 and move the stop to TP1.",
-            "Let the last 20% run to TP3 or the raised stop.",
+            "Let the other 50% run. TP2 is only a checkpoint, so the stop stays at entry.",
+            "When TP3 is reached, raise the stop to TP1. On every next +1R rung, raise the stop one more rung.",
             "Review results in R after costs, not win rate alone."
           ],
-          "pro_tip": "A trade that hits TP1 and then the breakeven stop still counts as a win, but it only adds about 1R when TP1 sits at 2R."
+          "pro_tip": "A trade that hits TP1 and then the breakeven stop still counts as a win. The big wins come from runners left alone during long trends."
         },
         "expectancy_r_multiple": {
           "title": "Expectancy, Win Rate, and R Multiple",

@@ -311,12 +311,9 @@ test("enrichAsset commodity & forex: passthrough — no accumulation, no smartMo
 });
 
 test("enrichAsset us-stock SHORT: flow attaches but cannot dampen conviction", async () => {
-  // Verifies the agreement sign-flip path in applyAccumulation when the
-  // outlook is SHORT but the flow reads as accumulation (heavy buying on
-  // up days) — the flow OPPOSES the short, so conviction should drop.
-  // This is the mirror of the LONG+supportive test. Testing via enrichAsset
-  // confirms supportsAccumulation() routes us-stock into the flow nudge for
-  // SHORT signals too, and that the math doesn't accidentally flip the signal.
+  // A SHORT whose flow reads as accumulation (heavy buying on up days): the
+  // flow OPPOSES the short, yet as display-only evidence it attaches without
+  // touching conviction or flipping the signal.
   const { enrichAsset } = await loadModule("/src/core/engine/enrichment.ts");
 
   // Heavy down-volume = distribution reads — opposes a LONG but SUPPORTS a

@@ -50,7 +50,7 @@ export const StrategyDetailDialog: React.FC<StrategyDetailDialogProps> = ({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogTrigger asChild>{trigger}</DialogTrigger>
-      <DialogContent className="sm:max-w-2xl max-h-[85vh] border border-border text-foreground flex flex-col gap-0 p-0 overflow-hidden">
+      <DialogContent className="sm:w-[calc(100%-2rem)] sm:max-w-4xl max-h-[85vh] border border-border text-foreground flex flex-col gap-0 p-0 overflow-hidden">
         {/* Header styled identically to pattern detail dialog */}
         <DialogHeader className="shrink-0 bg-popover p-4 pb-0">
           <DialogTitle className="text-lg font-bold tracking-tight text-foreground uppercase pr-6">

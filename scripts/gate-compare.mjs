@@ -1,4 +1,4 @@
-/** Read-only v7 research: development selects one candidate before opening holdout. */
+/** Read-only engine research: development selects one candidate before opening holdout. */
 import { createServer } from "vite";
 import { parseArgs } from "node:util";
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
@@ -7,7 +7,9 @@ import { fileURLToPath } from "node:url";
 import { aggregate, windowTrades, compare, selectCandidate, cohortReport } from "./research-metrics.mjs";
 import { ASSET_CLASSES, readJournal, journalTrades, journalAuditReport, readJson, writeJson, fetchChart, excursions, reconstructJournalEntries, digest, claimHoldout } from "./research-data.mjs";
 
-const CANDIDATES = ["setup-room", "extension", "flow-filter", "flow-score-50", "flow-score-100"];
+/** name → extra `replayDecisionSeries` options. The v7 candidates (setup-room,
+ *  extension, flow-*) failed on 2026-10-12 and are retired; add new ones here. */
+const CANDIDATES = {};
 const DAY = 86400;
 
 export function dateBounds(from, to) {
@@ -52,9 +54,9 @@ export async function main(args = process.argv.slice(2)) {
   const from = values.from ?? new Date(Date.parse(to) - 360 * DAY * 1000).toISOString().slice(0, 10);
   const bounds = dateBounds(from, to);
   const protocol = {
-    engine: "engine-v7", from, to, ...bounds, perClass: Number.isFinite(perClass) ? perClass : "all",
-    candidates: CANDIDATES, baseline: { exitMode: "scaleOut", signalEpisodes: true, window: "60 observed exchange dates (crypto: UTC dates)" },
-    thresholds: { winRateDeltaPP: 2, expectancyDeltaR: 0.05, minProfitFactor: 1.1, minRetention: 0.5 },
+    engine: "engine-v8", from, to, ...bounds, perClass: Number.isFinite(perClass) ? perClass : "all",
+    candidates: Object.keys(CANDIDATES), baseline: { exitMode: "runner", signalEpisodes: true, window: "60 observed exchange dates (crypto: UTC dates)" },
+    thresholds: { expectancyDeltaR: 0.05, minProfitFactor: 1.1, minRetention: 0.5 },
     sourceHash: await sourceHash(), createdAt: new Date().toISOString(),
     mode: values["journal-only"] ? "journal-audit" : "historical-experiments",
   };
@@ -63,8 +65,8 @@ export async function main(args = process.argv.slice(2)) {
   try {
     const load = (file) => server.ssrLoadModule(file);
     const [{ buildDecisionSeries, replayDecisionSeries }, { normalizeYahooCandles, closedCandlesForSignal },
-      { passesEntryExperiment, cryptoFlow, entryDiagnostics, sessionStartIndices }, { rowToFollowedTrade }, { computePnl, ENTRY_BAR_TOLERANCE_MS },
-      { BACKTEST_COSTS, ENGINE_VERSION }, assets, { yahooToBinancePerp }, { adaptYahooChart }] = await Promise.all([
+      { cryptoFlow, entryDiagnostics, sessionStartIndices }, { rowToFollowedTrade }, { computePnl, ENTRY_BAR_TOLERANCE_MS },
+      { TRADE_COSTS, ENGINE_VERSION }, assets, { yahooToBinancePerp }, { adaptYahooChart }] = await Promise.all([
       load("/src/core/engine/backtest.ts"), load("/src/core/market/candles.ts"), load("/src/core/engine/research.ts"),
       load("/src/core/trade/journal-mapper.ts"), load("/src/core/trade/follow-trade-model.ts"), load("/src/constants/signals.ts"),
       load("/src/constants/assets.ts"), load("/src/services/api/binance.ts"), load("/src/services/adapters/yahoo-adapter.ts"),
@@ -73,7 +75,8 @@ export async function main(args = process.argv.slice(2)) {
     let journal;
     try { journal = values["journal-cache"] ? await readJson(values["journal-cache"]) : await readJournal(values.journal); }
     catch (error) { journal = { source: "unavailable", reason: error.message, rows: [], assets: [] }; }
-    const actual = journalTrades(journal.rows, { rowToFollowedTrade, computePnl, costs: BACKTEST_COSTS, entryBarToleranceMs: ENTRY_BAR_TOLERANCE_MS });
+    const actual = journalTrades(journal.rows, { rowToFollowedTrade, computePnl, costs: TRADE_COSTS, entryBarToleranceMs: ENTRY_BAR_TOLERANCE_MS });
+    const reconstructDeps = { sessionStartIndices, adaptYahooChart, entryDiagnostics, engineVersion: ENGINE_VERSION };
     await writeJson(join(out, "journal-source.json"), journal, true);
     if (values["journal-only"]) {
       const errors = [];
@@ -88,10 +91,10 @@ export async function main(args = process.argv.slice(2)) {
             raw = await fetchChart(symbol, join(out, "charts"), "60d");
           }
           const candles = normalizeYahooCandles(raw.indicators.quote[0], raw.timestamp, { requirePhysical: true, requireTimestamps: true });
-          reconstructJournalEntries(actual.trades.filter((t) => t.symbol === symbol), raw, candles, { sessionStartIndices, adaptYahooChart, entryDiagnostics });
+          reconstructJournalEntries(actual.trades.filter((t) => t.symbol === symbol), raw, candles, reconstructDeps);
         } catch (error) { errors.push({ symbol, error: error.message }); }
       }
-      const report = journalAuditReport(journal, actual);
+      const report = journalAuditReport(journal, actual, ENGINE_VERSION);
       await writeJson(join(out, "journal-audit.json"), { ...report, errors }, true);
       console.log(JSON.stringify({ versions: report.versions, diagnostics: report.diagnostics, dataFailures: errors.length }, null, 2));
       return { out, mode: "journal-audit" };
@@ -107,7 +110,7 @@ export async function main(args = process.argv.slice(2)) {
     const snapshots = values.flow ? await readJson(values.flow) : [];
     if (!Array.isArray(snapshots)) throw new Error("Flow JSON must contain an array of timestamped snapshots");
     const history = [], coverage = [], errors = [];
-    const all = Object.fromEntries(["baseline", ...CANDIDATES].map((name) => [name, []]));
+    const all = Object.fromEntries(["baseline", ...Object.keys(CANDIDATES)].map((name) => [name, []]));
     let selectedCoverageComplete = true;
 
     const flowProvider = (symbol) => {
@@ -119,16 +122,12 @@ export async function main(args = process.argv.slice(2)) {
         return low && contract ? cryptoFlow(samples[low - 1], symbol, contract, at) : null;
       };
     };
-    const optionsFor = ({ symbol, assetType, sessionTimeZone = "UTC" }, replacement) => ({
+    const optionsFor = ({ symbol, assetType, sessionTimeZone = "UTC" }) => ({
       assetType, timeframe: "swing", includeResearchFeatures: true, lookbackSessions: 60, sessionTimeZone,
       ...(assetType === "crypto" ? { researchFlow: flowProvider(symbol) } : {}),
-      ...(replacement ? { volumeReplacement: replacement } : {}),
     });
     const replay = (item, candles, decisions, name) => replayDecisionSeries(candles, decisions, {
-      assetType: item.assetType, exitMode: "scaleOut", signalEpisodes: true,
-      ...(CANDIDATES.slice(0, 3).includes(name) ? {
-        entryFilter: ({ outlook, plan, decision }) => passesEntryExperiment(name, outlook, plan, decision.research?.flow),
-      } : {}),
+      assetType: item.assetType, exitMode: "runner", signalEpisodes: true, ...CANDIDATES[name],
     }).trades.map((trade) => ({
       ...trade, ...item, engineVersion: ENGINE_VERSION, decisionClosedAt: trade.decisionTimestamp + 3600,
       diagnostics: { ...trade.research, ...excursions(trade, candles), publicationLagSeconds: null },
@@ -143,21 +142,15 @@ export async function main(args = process.argv.slice(2)) {
         const candles = closedCandlesForSignal(allCandles, { interval: "1h", nowSeconds: bounds.end });
         const developmentCandles = candles.filter((c) => c.timestamp + 3600 <= bounds.holdoutStart);
         const baseline = buildDecisionSeries(developmentCandles, optionsFor(item));
-        const hasFlow = baseline.some((d) => d.research.flow);
-        const scored50 = hasFlow ? buildDecisionSeries(developmentCandles, optionsFor(item, 0.5)) : baseline;
-        const scored100 = hasFlow ? buildDecisionSeries(developmentCandles, optionsFor(item, 1)) : baseline;
         const inDevelopment = baseline.filter((d) => d.research.decisionClosedAt >= bounds.start);
         const completeHistory = baseline.some((d) => d.research.decisionClosedAt <= bounds.start && d.research.candleCount >= 120);
         if (!completeHistory) selectedCoverageComplete = false;
         const flowDecisions = inDevelopment.filter((d) => d.research.flow).length;
         const row = { ...item, candles: candles.length, completeHistory, decisions: inDevelopment.length, flowDecisions, dataHash: digest(raw) };
         coverage.push(row);
-        for (const name of Object.keys(all)) {
-          const decisions = name === "flow-score-50" ? scored50 : name === "flow-score-100" ? scored100 : baseline;
-          all[name].push(...replay(item, developmentCandles, decisions, name));
-        }
+        for (const name of Object.keys(all)) all[name].push(...replay(item, developmentCandles, baseline, name));
         history.push({ ...item, candles });
-        reconstructJournalEntries(actual.trades.filter((t) => t.symbol === item.symbol), raw, allCandles, { sessionStartIndices, adaptYahooChart, entryDiagnostics });
+        reconstructJournalEntries(actual.trades.filter((t) => t.symbol === item.symbol), raw, allCandles, reconstructDeps);
         // Check the shared adapter using the exact source payload; no fetched quote enters research decisions.
         const recent = await fetchChart(item.symbol, join(out, "charts"), "60d");
         const recentCandles = closedCandlesForSignal(normalizeYahooCandles(recent.indicators.quote[0], recent.timestamp, { requirePhysical: true }), { interval: "1h", regularSessionEnd: recent.meta.currentTradingPeriod?.regular?.end });
@@ -170,15 +163,14 @@ export async function main(args = process.argv.slice(2)) {
     const slices = (trades) => bounds.development.flatMap(([start, end]) => windowTrades(trades, start, end));
     const baseline = slices(all.baseline);
     const development = {};
-    for (const name of CANDIDATES) {
+    for (const name of Object.keys(CANDIDATES)) {
       const candidate = slices(all[name]);
       const result = compare(candidate, baseline, bounds.start, bounds.holdoutStart, ASSET_CLASSES);
       result.folds = bounds.development.map(([start, end]) => ({ start, end, baseline: aggregate(windowTrades(all.baseline, start, end)), candidate: aggregate(windowTrades(all[name], start, end)) }));
       result.gross = aggregate(candidate, { gross: true });
       result.cohorts = cohortReport(candidate).cohorts;
-      const stable = result.folds.every((fold) => fold.candidate.trades && fold.candidate.winRate >= fold.baseline.winRate && fold.candidate.expectancy >= fold.baseline.expectancy);
-      const missingFlow = name.startsWith("flow") && coverage.some((row) => ["crypto", "us-stock", "id-stock"].includes(row.assetType) && row.flowDecisions === 0);
-      if (!selectedCoverageComplete || missingFlow) { result.status = "unproven"; result.dataLimitation = missingFlow ? "Required asset flow history unavailable" : "Incomplete price history or adapter parity"; }
+      const stable = result.folds.every((fold) => fold.candidate.trades && fold.candidate.expectancy >= fold.baseline.expectancy);
+      if (!selectedCoverageComplete) { result.status = "unproven"; result.dataLimitation = "Incomplete price history or adapter parity"; }
       else if (!stable && result.status === "passed") result.status = "failed";
       development[name] = result;
     }
@@ -193,22 +185,20 @@ export async function main(args = process.argv.slice(2)) {
       const held = { baseline: [], candidate: [] };
       for (const item of history) {
         const base = buildDecisionSeries(item.candles, optionsFor(item));
-        const replacement = selected === "flow-score-50" ? 0.5 : selected === "flow-score-100" ? 1 : null;
-        const variant = replacement ? buildDecisionSeries(item.candles, optionsFor(item, replacement)) : base;
         held.baseline.push(...windowTrades(replay(item, item.candles, base, "baseline"), bounds.holdoutStart, bounds.end));
-        held.candidate.push(...windowTrades(replay(item, item.candles, variant, selected), bounds.holdoutStart, bounds.end));
+        held.candidate.push(...windowTrades(replay(item, item.candles, base, selected), bounds.holdoutStart, bounds.end));
       }
       holdout = compare(held.candidate, held.baseline, bounds.holdoutStart, bounds.end, ASSET_CLASSES);
       await writeJson(join(out, "holdout-trades.json"), held, true);
     }
-    const actualReport = journalAuditReport(journal, actual);
+    const actualReport = journalAuditReport(journal, actual, ENGINE_VERSION);
     await writeJson(join(out, "journal-audit.json"), actualReport, true);
     await writeJson(join(out, "development-trades.json"), all, true);
     await writeJson(join(out, "holdout.json"), holdout, true);
     const candidateConfig = { productionEnabled: false, candidate: selected, stage: holdout.status === "passed" ? "forward-comparison-required" : "unproven", engineVersion: ENGINE_VERSION, protocolHash: digest(protocol) };
     await writeJson(join(out, "candidate.json"), candidateConfig, true);
     const summary = [
-      "# Engine research report", "", `Baseline: ${ENGINE_VERSION}, scale-out 50/30/20, signal episodes. Window: ${from} to ${to} (UTC).`,
+      "# Engine research report", "", `Baseline: ${ENGINE_VERSION}, runner (50% at TP1, open-ended stop ladder), signal episodes. Window: ${from} to ${to} (UTC).`,
       `Journal: ${journal.source}; ${actual.trades.length} valid completed trades, ${actual.rejected.length} rejected.`,
       `Universe: ${universe.length} symbols across all five classes; ${errors.length} data failures.`, "",
       "| Candidate | Status | Net WR | Net R/trade | 2x cost R/trade |", "|---|---|---:|---:|---:|",

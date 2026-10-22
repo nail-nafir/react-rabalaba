@@ -149,7 +149,7 @@ test("runAutoJournal: emits long/short with a plan, skips neutral", async () => 
   assert.equal(inserts.find((i) => i.symbol === "AAA").signal, "long");
   assert.equal(inserts.find((i) => i.symbol === "CCC").signal, "short");
   assert.equal(inserts[0].status, "open");
-  assert.equal(inserts[0].engine_version, "engine-v7");
+  assert.equal(inserts[0].engine_version, "engine-v8");
   assert.equal(inserts[0].regime, "trending");
   assert.ok(inserts[0].decision_candle_open_at);
   assert.ok(inserts[0].decision_candle_closed_at);
@@ -306,6 +306,8 @@ test("runAutoJournal persists a reached TP milestone before the final exit", asy
       entry_price: 100,
       take_profits: [110, 120],
       stop_loss: 100,
+      stop_rung: 0,
+      stop_moved: true,
       partial_legs: 0,
     },
   ]);
@@ -347,6 +349,8 @@ test("runAutoJournal raises a short stop one rung behind after TP2", async () =>
       entry_price: 100,
       take_profits: [90, 80, 70],
       stop_loss: 90,
+      stop_rung: 1,
+      stop_moved: true,
       partial_legs: 0,
     },
   ]);
@@ -368,6 +372,53 @@ test("runAutoJournal raises a short stop one rung behind after TP2", async () =>
   assert.equal(second.closures[0].close_price, 90);
   assert.equal(second.closures[0].exit_reason, "progressive_stop");
   assert.equal(second.closures[0].secured_tp_level, 1);
+});
+
+test("runAutoJournal: an engine-v8 TP2 checkpoint keeps the stop at entry", async () => {
+  const { runAutoJournal } = await loadModule(CORE);
+  const openedAtMs = Date.UTC(2024, 0, 1);
+  const row = {
+    ...makeRow({ symbol: "RUN", entry: 100, stop: 90, tps: [110, 120, 130], openedAtMs }),
+    engine_version: "engine-v8",
+    highest_tp_reached: 1,
+  };
+  const asset = makeCandleAsset({ symbol: "RUN", price: 121, openedAtMs, highs: [122], lows: [101], closes: [121] });
+  const { closures, progressUpdates } = runAutoJournal([asset], [row]);
+  assert.equal(closures.length, 0);
+  assert.equal(progressUpdates.length, 1);
+  assert.equal(progressUpdates[0].highest_tp_reached, 2);
+  assert.equal(progressUpdates[0].stop_loss, 100);
+  assert.equal(progressUpdates[0].stop_rung, 0);
+  assert.equal(progressUpdates[0].stop_moved, false, "TP2 only checkpoints the runner");
+  assert.equal(progressUpdates[0].partial_legs, 1, "TP1 banked half");
+});
+
+test("historyNeeded flags trades older than the window and their replay uses it", async () => {
+  const { historyNeeded, runAutoJournal } = await loadModule(CORE);
+  const openedAtMs = Date.UTC(2024, 0, 1);
+  const row = {
+    ...makeRow({ symbol: "OLD", entry: 100, stop: 90, tps: [110, 120, 130], openedAtMs }),
+    engine_version: "engine-v8",
+    highest_tp_reached: 3,
+  };
+  // The rolling window starts long after the entry and never shows TP3, so
+  // replaying it alone would lose the stop that already sits at TP1 (110).
+  const windowAsset = makeCandleAsset({ symbol: "OLD", price: 105, openedAtMs: openedAtMs + 90 * 86_400_000, highs: [108], lows: [104], closes: [105] });
+  assert.deepEqual(historyNeeded([windowAsset], [row]), { OLD: openedAtMs });
+  const fresh = makeCandleAsset({ symbol: "OLD", price: 105, openedAtMs, highs: [108], lows: [104], closes: [105] });
+  assert.deepEqual(historyNeeded([fresh], [row]), {}, "the window reaches the entry bar");
+  const waiting = runAutoJournal([windowAsset], [row]);
+  assert.equal(waiting.closures.length + waiting.progressUpdates.length, 0, "no history: the trade waits instead of dropping to TP0");
+
+  const sec = openedAtMs / 1000;
+  const history = [
+    { open: 100, high: 131, low: 99, close: 128, volume: 1, timestamp: sec },
+    { open: 112, high: 112, low: 104, close: 105, volume: 1, timestamp: sec + 90 * 86_400 },
+  ];
+  const { closures } = runAutoJournal([windowAsset], [row], { historyBySymbol: { OLD: history } });
+  assert.equal(closures.length, 1);
+  assert.equal(closures[0].exit_reason, "progressive_stop");
+  assert.equal(closures[0].close_price, 110, "the TP3 stop (TP1) survives the old window");
 });
 
 test("runAutoJournal: secured TP after a v7 partial matches the dashboard badge", async () => {

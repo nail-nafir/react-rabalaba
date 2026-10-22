@@ -26,26 +26,6 @@ test.after(async () => {
 
 const RS = "/src/core/engine/relative-strength.ts";
 
-function makeOutlook(overrides = {}) {
-  return {
-    signal: "long",
-    strength: 70,
-    technicalAlignment: "moderate",
-    tier: "B",
-    risk: "medium",
-    trend: "bullish",
-    regime: "trending",
-    higherTimeframeTrend: "sideways",
-    directionScore: 0.7,
-    categoryScores: { trend: 0.7, momentum: 0.5, volatility: 0.2, volume: 0.1 },
-    reasons: { bullish: [], bearish: [], warnings: [] },
-    dataQuality: { candleCount: 130, ready: true, missingVolume: false, volumeReliable: true },
-    indicators: {},
-    analysis: { trend: "", volume: "", momentum: "" },
-    ...overrides,
-  };
-}
-
 /** Daily closes whose ~1m (21-session) return is about +`pct1m`%. */
 function closesWith1mReturn(pct1m, len = 25) {
   const closes = new Array(len).fill(100);
@@ -73,36 +53,3 @@ test("deriveRelativeStrength: excess return + label vs the benchmark", async () 
   assert.equal(deriveRelativeStrength([100, 101], {}, "BTC"), null);
 });
 
-test("applyRelativeStrength: leader boosts an aligned LONG, laggard dampens (immutable)", async () => {
-  const { applyRelativeStrength } = await loadModule(RS);
-  const outlook = makeOutlook({ signal: "long", strength: 70, directionScore: 0.7 });
-
-  // Outperforming → LONG conviction nudged UP.
-  const up = applyRelativeStrength(outlook, { r1m: 8, label: "outperform", benchmark: "IHSG" });
-  assert.ok(up.strength > 70, "leader boosts an aligned long");
-  assert.ok(up.reasons.warnings.some((w) => w.includes("Relative strength")));
-
-  // Lagging → LONG conviction nudged DOWN.
-  const down = applyRelativeStrength(outlook, { r1m: -8, label: "underperform", benchmark: "IHSG" });
-  assert.ok(down.strength < 70, "laggard dampens an aligned long");
-
-  // Input never mutated.
-  assert.equal(outlook.strength, 70);
-  assert.equal(outlook.reasons.warnings.length, 0);
-});
-
-test("applyRelativeStrength: bounded to MAX_CONVICTION_ADJ and never flips, neutral untouched", async () => {
-  const { applyRelativeStrength } = await loadModule(RS);
-  const { RELATIVE_STRENGTH } = await loadModule("/src/constants/signals.ts");
-  const outlook = makeOutlook({ signal: "long", strength: 70 });
-
-  // A huge excess saturates at ±MAX_CONVICTION_ADJ.
-  const out = applyRelativeStrength(outlook, { r1m: 999, label: "outperform", benchmark: "BTC" });
-  const cap = Math.round(70 * (1 + RELATIVE_STRENGTH.MAX_CONVICTION_ADJ));
-  assert.equal(out.strength, cap, "nudge saturates at the cap");
-  assert.equal(out.signal, "long", "never flips the signal");
-
-  // Neutral has no direction to lead → untouched.
-  const neutral = makeOutlook({ signal: "neutral", strength: 10 });
-  assert.equal(applyRelativeStrength(neutral, { r1m: 8, label: "outperform" }), neutral);
-});

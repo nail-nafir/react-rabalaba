@@ -169,6 +169,90 @@ test("handles missing takeProfit3", async () => {
   assert.equal(m.profitZone.to, 120);
 });
 
+test("focusPriceDomain: candles + nearest level per side, farther levels pinned", async () => {
+  const { focusPriceDomain } = await loadModule(SRC);
+  // BMRI.JK short (user screenshot): candles 3,190..4,286, SL and entry inside,
+  // TP3 22.6% away used to squash the candles into the top band.
+  const d = focusPriceDomain([3190, 4286, 3250], [3679, 3470, 3104, 2896, 2687], 0.05);
+  assert.equal(d.lo, 3104, "the nearest target below joins the range");
+  assert.equal(d.hi, 4286);
+  assert.deepEqual(d.pinnedBelow, [2896, 2687], "nearest first");
+  assert.deepEqual(d.pinnedAbove, []);
+  assert.ok(d.min < d.lo && d.max > d.hi);
+
+  const far = focusPriceDomain([90, 100], [110, 120, 130, 140], 0.05);
+  assert.equal(far.hi, 100, "110 is a full span away: pinned, not in range");
+  assert.deepEqual(far.pinnedAbove, [110, 120, 130, 140], "every level stays pinned");
+  assert.ok(Math.abs(far.max - 100 - 0.05 * (10 / 0.9)) < 1e-9, "no label at that edge: the stack takes no height");
+
+  // A label at that edge (the last price) keeps its own price: the stack
+  // reserves just enough room above it.
+  const tagged = focusPriceDomain([90, 100], [110, 120], 0.05, 99.5);
+  assert.ok((tagged.max - 99.5) / (tagged.max - tagged.min) >= 2.7 * 0.05 - 1e-9);
+
+  // ATOM-USD long panned ~45 days back (user screenshot): candles 1.44..1.53,
+  // every level and the last price above them. All pin in price order; the
+  // candles keep the height.
+  const atom = focusPriceDomain([1.44, 1.53], [1.76, 1.73, 1.82, 1.85, 1.88], 0.05, 1.75);
+  assert.deepEqual(atom.pinnedAbove, [1.73, 1.75, 1.76, 1.82, 1.85, 1.88]);
+  assert.ok(Math.abs(atom.max - 1.53 - 0.05 * (0.09 / 0.9)) < 1e-9);
+
+  // The last price follows the level rules: just past the candles it joins
+  // the range; at a level's price it stacks after that level.
+  const justAbove = focusPriceDomain([90, 100], [130], 0.05, 101);
+  assert.equal(justAbove.hi, 101);
+  assert.deepEqual(justAbove.pinnedAbove, [130]);
+  assert.deepEqual(focusPriceDomain([1, 2], [3], 0.05, 3).pinnedAbove, [3, 3]);
+
+  // NCKL.JK short: TP1 sits 25% of the candle span below them, past the 15%
+  // reach, so all three TPs pin and the entry chip still clears the stack.
+  const nckl = focusPriceDomain([650, 905], [707, 655, 587, 534, 482], 0.05);
+  assert.equal(nckl.lo, 650);
+  assert.deepEqual(nckl.pinnedBelow, [587, 534, 482]);
+  assert.ok((655 - nckl.min) / (nckl.max - nckl.min) >= 3.7 * 0.05 - 1e-9);
+
+  const inside = focusPriceDomain([90, 110], [95, 100, 105], 0.05);
+  assert.deepEqual([inside.lo, inside.hi], [90, 110]);
+  assert.ok(Math.abs(inside.max - 110 - 0.05 * (20 / 0.9)) < 1e-9, "plain 5% room");
+
+  assert.ok(focusPriceDomain([0.8, 2], [0.5, 0.2, 0.1], 0.3).min >= 0, "never below 0");
+
+  // NEAR (closed): TP1 sits 112% of the candle span above them, so it is
+  // pinned instead of squashing the candles into the bottom band.
+  const near = focusPriceDomain([4.45, 5.45], [5.3, 4.67, 6.57, 7.21, 7.85], 0.05);
+  assert.deepEqual([near.lo, near.hi], [4.45, 5.45]);
+  assert.deepEqual(near.pinnedAbove, [6.57, 7.21, 7.85]);
+});
+
+test("niceTicks: round exchange-style steps inside the range", async () => {
+  const { niceTicks } = await loadModule(SRC);
+  assert.deepEqual(niceTicks(2908, 4319, 5), [3000, 3250, 3500, 3750, 4000, 4250], "Rupiah: 250 steps, not 3.966");
+  assert.deepEqual(niceTicks(1.0712, 1.0798, 4), [1.072, 1.074, 1.076, 1.078], "forex decimals stay clean");
+  assert.deepEqual(niceTicks(73142.78, 81671.99, 5), [74000, 76000, 78000, 80000]);
+  assert.deepEqual(niceTicks(5, 5), [5], "flat range");
+});
+
+test("spreadLabels: overlapping axis labels separate, order kept, inside bounds", async () => {
+  const { spreadLabels } = await loadModule(SRC);
+  // ADMR: last price (1.085) sat on the TP3 pill (1.088).
+  assert.deepEqual(spreadLabels([300, 302, 100], 20, 0, 400), [300, 320, 100]);
+  assert.deepEqual(spreadLabels([395, 398], 20, 0, 400), [380, 400], "pulled back above the bottom");
+  assert.deepEqual(spreadLabels([5, 50], 20, 10, 400), [10, 50], "clamped to the top");
+});
+
+test("defaultFrame: same span everywhere; long closed trades open at the close", async () => {
+  const { defaultFrame } = await loadModule(SRC);
+  assert.deepEqual(defaultFrame(500, 120), { start: 380, span: 120 }, "no trade: latest bars");
+  assert.deepEqual(defaultFrame(50, 120), { start: 0, span: 50 }, "short series");
+  // 40-bar trade fits 80% of 120: centered on it.
+  assert.deepEqual(defaultFrame(500, 120, { entryIdx: 200, closeIdx: 239 }), { start: 160, span: 120 });
+  // ADMR-like 230-bar trade: the frame ends at close + 10%, entry off-screen.
+  const long = defaultFrame(600, 120, { entryIdx: 150, closeIdx: 379 });
+  assert.deepEqual(long, { start: 271, span: 120 });
+  assert.ok(long.start > 150 && long.start + long.span > 379);
+  assert.deepEqual(defaultFrame(400, 120, { entryIdx: 100, closeIdx: 399 }), { start: 280, span: 120 }, "clamped to the data end");
+});
+
 test("priceTicks: endpoints, length and ascending order", async () => {
   const { priceTicks } = await loadModule(SRC);
   const t = priceTicks(10, 20, 5);

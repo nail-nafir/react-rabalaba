@@ -4,6 +4,7 @@ import { useMarketData } from "@/services/queries/use-market-data";
 import { usePeriodCandles } from "@/services/queries/use-period-candles";
 import { normalizeYahooCandles } from "@/core/market/candles";
 import {
+  activeStopRung,
   computePnl,
   deriveFollowProgress,
 } from "@/core/trade/follow-trade-model";
@@ -14,6 +15,7 @@ import {
 import { LifecycleBadge, TpProgress } from "./follow-status";
 import {
   closeMarkerLabel,
+  runnerLadder,
   tradeOutcomeLabel,
 } from "@/features/follow-trade/model/follow-outcome";
 import {
@@ -118,7 +120,7 @@ export function TradeDetailDialog({
   const handingOffToSensei = useRef(false);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-2xl max-h-[85vh] border border-border text-foreground flex flex-col gap-0 p-0 overflow-hidden"
+      <DialogContent className="sm:w-[calc(100%-2rem)] sm:max-w-4xl max-h-[85vh] border border-border text-foreground flex flex-col gap-0 p-0 overflow-hidden"
         onCloseAutoFocus={(event) => {
           if (handingOffToSensei.current) event.preventDefault();
           handingOffToSensei.current = false;
@@ -174,12 +176,25 @@ function TradeDetailReadyDialog({
     return idx === -1 ? null : idx + 1;
   }, [siblings, trade.id, trade.symbol]);
 
-  // OPEN trades chart the live recent window (and need the live price), so
-  // they go through useMarketData. Memoize the symbols array so its input is
+  // CLOSED trades chart ONE continuous series up to now: the default frame
+  // centers on the trade, and panning right reaches the current market — no
+  // separate "current" mode.
+  const chartWindow = useMemo(
+    () =>
+      isClosed && trade.closedAt != null
+        ? computeTradeChartWindow(trade.followedAt, trade.closedAt)
+        : null,
+    [trade, isClosed],
+  );
+  // Open trades, and closed ones still inside the live 60d/1h series, chart
+  // that series through useMarketData: the same request (and cache) as the
+  // Market dialog, so every chart has the same history. Only an older closed
+  // trade fetches its own window. Memoize the symbols array so its input is
   // identity-stable (a fresh [trade.symbol] each render churns the query).
+  const liveChart = !isClosed || chartWindow?.live === true;
   const symbols = useMemo(
-    () => (!isClosed ? [trade.symbol] : []),
-    [trade.symbol, isClosed],
+    () => (liveChart ? [trade.symbol] : []),
+    [trade.symbol, liveChart],
   );
   const {
     data: assets,
@@ -189,38 +204,27 @@ function TradeDetailReadyDialog({
     refetch: refetchLive,
   } = useMarketData(symbols);
   const asset = assets?.[0];
-
-  // CLOSED trades chart ONE continuous series from before entry up to now:
-  // the default frame centers on the trade, and panning right reaches the
-  // current market — no separate "current" mode.
-  const chartWindow = useMemo(
-    () =>
-      isClosed && trade.closedAt != null
-        ? computeTradeChartWindow(trade.followedAt, trade.closedAt)
-        : null,
-    [trade, isClosed],
-  );
   const {
     data: periodCandles,
     isLoading: periodLoading,
     isError: periodError,
     isFetching: periodFetching,
     refetch: refetchPeriod,
-  } = usePeriodCandles(isClosed ? trade.symbol : null, chartWindow);
+  } = usePeriodCandles(liveChart ? null : trade.symbol, chartWindow);
 
   const candles = useMemo(
     () =>
-      isClosed
-        ? (periodCandles ?? [])
-        : asset?.quoteIndicators
+      liveChart
+        ? asset?.quoteIndicators
           ? normalizeYahooCandles(asset.quoteIndicators, asset.timestamps)
-          : [],
-    [isClosed, periodCandles, asset],
+          : []
+        : (periodCandles ?? []),
+    [liveChart, periodCandles, asset],
   );
-  const chartLoading = isClosed ? periodLoading : liveLoading;
-  const chartError = isClosed ? periodError : liveError;
-  const chartFetching = isClosed ? periodFetching : liveFetching;
-  const retryChart = isClosed ? refetchPeriod : refetchLive;
+  const chartLoading = liveChart ? liveLoading : periodLoading;
+  const chartError = liveChart ? liveError : periodError;
+  const chartFetching = liveChart ? liveFetching : periodFetching;
+  const retryChart = liveChart ? refetchLive : refetchPeriod;
 
   // Build the trading plan from the running/saved setup data
   const tradingPlan = useMemo(() => buildPlanFromTrade(trade), [trade]);
@@ -262,11 +266,22 @@ function TradeDetailReadyDialog({
         timestamp: toSec(trade.closedAt),
         price: trade.closePrice,
         outcome,
-        label: closeMarkerLabel(t, progress.exitReason, progress.tpReached),
+        label: closeMarkerLabel(
+          t,
+          progress.exitReason,
+          progress.tpReached,
+          activeStopRung(trade, progress.tpReached),
+        ),
       });
     }
     return list;
   }, [trade, isClosed, progress, t]);
+
+  // Engine-v8 runner: rungs past TP3 and the active stop, drawn on the chart.
+  const runner = useMemo(
+    () => runnerLadder(trade, progress.rungReached, !isClosed),
+    [trade, progress.rungReached, isClosed],
+  );
 
   const pnlTone = pnl.r > 0 ? "profit" : pnl.r < 0 ? "loss" : "flat";
   const pnlColor =
@@ -281,7 +296,9 @@ function TradeDetailReadyDialog({
     () =>
       buildTradeResearchContext({
         trade,
-        asset,
+        // The live asset only charts a closed trade; its context stays the
+        // trade's own, without today's outlook.
+        asset: isClosed ? undefined : asset,
         candles,
         tradingPlan,
         price: displayPrice,
@@ -294,6 +311,7 @@ function TradeDetailReadyDialog({
       candles,
       changePercent,
       displayPrice,
+      isClosed,
       pnl,
       progress,
       trade,
@@ -494,9 +512,8 @@ function TradeDetailReadyDialog({
 
       <div className="flex-1 min-h-0 flex flex-col space-y-6 p-4 overflow-y-auto">
         {/* Trading Plan Chart — uses the saved setup, not the live signal.
-              The header (title + settings + share) stays mounted through
-              loading/empty states so the toggle can't strand the user in a
-              mode with no way back. */}
+              The header (title + share) stays mounted through loading/empty
+              states; the chart settings live inside the chart itself. */}
         <div className="space-y-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
@@ -517,25 +534,6 @@ function TradeDetailReadyDialog({
                   <Bot className="size-3.5" aria-hidden="true" />
                 </Button>
               </DialogClose>
-              <TradeSetupChartSettings
-                showEma20={showEma20}
-                onShowEma20Change={setShowEma20}
-                showEma50={showEma50}
-                onShowEma50Change={setShowEma50}
-                showEma200={showEma200}
-                onShowEma200Change={setShowEma200}
-                showBollingerBands={showBollingerBands}
-                onShowBollingerBandsChange={setShowBollingerBands}
-                showVolume={showVolume}
-                onShowVolumeChange={setShowVolume}
-                showRsi={showRsi}
-                onShowRsiChange={setShowRsi}
-                showZones={showZones}
-                onShowZonesChange={setShowZones}
-                showGrid={showGrid}
-                onShowGridChange={setShowGrid}
-                disabled={chartLoading || candles.length === 0}
-              />
               <Button
                 type="button"
                 variant="ghost"
@@ -597,6 +595,27 @@ function TradeDetailReadyDialog({
               assetType={trade.assetType}
               currentPrice={displayPrice}
               markers={markers}
+              runner={runner}
+              settings={
+                <TradeSetupChartSettings
+                  showEma20={showEma20}
+                  onShowEma20Change={setShowEma20}
+                  showEma50={showEma50}
+                  onShowEma50Change={setShowEma50}
+                  showEma200={showEma200}
+                  onShowEma200Change={setShowEma200}
+                  showBollingerBands={showBollingerBands}
+                  onShowBollingerBandsChange={setShowBollingerBands}
+                  showVolume={showVolume}
+                  onShowVolumeChange={setShowVolume}
+                  showRsi={showRsi}
+                  onShowRsiChange={setShowRsi}
+                  showZones={showZones}
+                  onShowZonesChange={setShowZones}
+                  showGrid={showGrid}
+                  onShowGridChange={setShowGrid}
+                />
+              }
               showEma20={showEma20}
               showEma50={showEma50}
               showEma200={showEma200}
