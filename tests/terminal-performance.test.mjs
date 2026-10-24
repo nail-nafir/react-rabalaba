@@ -50,7 +50,10 @@ test("chart restore control matches the terminal refresh affordance", () => {
   const refreshControl = terminal.match(
     /\{t\("market\.screener"\)\}[\s\S]*?<Button[\s\S]*?<\/Button>/,
   )?.[0];
-  const resetControl = chart.match(
+  const controls = chart.match(
+    /\{\/\* Chart controls, top-right[\s\S]*?\{settings\}/,
+  )?.[0];
+  const resetControl = controls?.match(
     /\{viewport !== null && \([\s\S]*?<\/Button>/,
   )?.[0];
   const expectedClass =
@@ -61,19 +64,26 @@ test("chart restore control matches the terminal refresh affordance", () => {
   assert.match(refreshControl, /variant="link"/);
   assert.match(refreshControl, /size="icon"/);
   assert.ok(refreshControl.includes(`className="${expectedClass}"`));
+  // Reset sits left of the settings menu in one top-right cluster; both use the
+  // plain terminal refresh affordance, and the cluster keeps chart drags and
+  // double-click resets from firing underneath.
+  assert.ok(controls);
+  assert.match(controls, /className="absolute right-2 top-2 z-10 flex items-center gap-1"/);
+  assert.match(controls, /onPointerDown=\{\(e\) => e\.stopPropagation\(\)\}/);
+  assert.match(controls, /onDoubleClick=\{\(e\) => e\.stopPropagation\(\)\}/);
+  assert.ok(controls.indexOf("{viewport !== null") < controls.indexOf("{settings}"));
   assert.match(resetControl, /variant="link"/);
   assert.match(resetControl, /size="icon"/);
-  const resetClass = resetControl.match(
-    /className="absolute right-2 top-2 z-10 ([^"]+)"/,
-  )?.[1];
-  assert.equal(resetClass, expectedClass);
+  assert.match(resetControl, /className=\{CHART_CONTROL\}/);
+  assert.ok(chart.includes(`const CHART_CONTROL =\n  "${expectedClass}";`));
   assert.doesNotMatch(
-    resetControl,
+    controls,
     /bg-background|backdrop-blur|rounded-md|border-border|shadow-xs/,
   );
   assert.match(resetControl, /setViewport\(null\)/);
-  assert.match(resetControl, /onPointerDown=\{\(e\) => e\.stopPropagation\(\)\}/);
-  assert.match(resetControl, /onDoubleClick=\{\(e\) => e\.stopPropagation\(\)\}/);
+  const settingsTrigger = chart.match(/<DropdownMenuTrigger asChild>[\s\S]*?<\/Button>/)?.[0];
+  assert.match(settingsTrigger, /variant="link"/);
+  assert.match(settingsTrigger, /className=\{CHART_CONTROL\}/);
 
   assert.match(chart, /overscroll-x-none/);
   assert.match(chart, /overflow-x-auto/);

@@ -189,27 +189,30 @@ test("Yahoo adapter uses the real next candle open and ignores its pseudo candle
   );
   const nowSec = Math.floor(Date.now() / 1000);
   const executionOpen = Math.floor(nowSec / 3600) * 3600;
+  // 54 days of hours: enough completed days for the engine-v8 history gate.
+  const count = 1300;
   const timestamps = Array.from(
-    { length: 130 },
-    (_, index) => executionOpen - (130 - index) * 3600,
+    { length: count },
+    (_, index) => executionOpen - (count - index) * 3600,
   );
   timestamps.push(executionOpen, Math.max(executionOpen + 1, nowSec));
-  const closed = Array.from({ length: 130 }, (_, index) => 100 + index);
+  const closed = Array.from({ length: count }, (_, index) => 100 + index);
   const opens = closed.map((value) => value - 0.5);
   const highs = closed.map((value) => value + 1);
   const lows = closed.map((value) => value - 1);
   const closes = [...closed];
-  opens.push(250, 251);
-  highs.push(252, 253);
-  lows.push(249, 250);
-  closes.push(251, 252);
+  const fill = closed.at(-1) + 21;
+  opens.push(fill, fill + 1);
+  highs.push(fill + 2, fill + 3);
+  lows.push(fill - 1, fill);
+  closes.push(fill + 1, fill + 2);
   const asset = adaptYahooChart({
     meta: {
       symbol: "BTC-USD",
-      regularMarketPrice: 260,
+      regularMarketPrice: fill + 10,
       regularMarketTime: nowSec,
       regularMarketVolume: 1000,
-      previousClose: 250,
+      previousClose: fill,
       range: "1mo",
       dataGranularity: "1h",
       instrumentType: "CRYPTOCURRENCY",
@@ -228,9 +231,9 @@ test("Yahoo adapter uses the real next candle open and ignores its pseudo candle
     },
   });
 
-  assert.equal(asset.price, 260, "display price stays live");
+  assert.equal(asset.price, fill + 10, "display price stays live");
   assert.equal(asset.executionCandleOpenAt, executionOpen * 1000);
-  assert.equal(asset.tradingPlan.entry, 250);
+  assert.equal(asset.tradingPlan.entry, fill);
 });
 
 test("Yahoo adapter does not treat the equity session-close pseudo candle as a fill", async () => {
@@ -239,12 +242,13 @@ test("Yahoo adapter does not treat the equity session-close pseudo candle as a f
   );
   const finalOpen = Math.floor(Date.now() / 1000) - 2 * 3600;
   const sessionEnd = finalOpen + 30 * 60;
+  const count = 1300;
   const timestamps = Array.from(
-    { length: 130 },
-    (_, index) => finalOpen - (129 - index) * 3600,
+    { length: count },
+    (_, index) => finalOpen - (count - 1 - index) * 3600,
   );
   timestamps.push(sessionEnd);
-  const close = Array.from({ length: 130 }, (_, index) => 100 + index);
+  const close = Array.from({ length: count }, (_, index) => 100 + index);
   close.push(close[close.length - 1]);
   const asset = adaptYahooChart({
     meta: {

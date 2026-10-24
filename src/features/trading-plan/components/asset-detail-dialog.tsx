@@ -90,6 +90,15 @@ import {
   ArrowDown,
 } from "lucide-react";
 import type { JournalSignalStateRow } from "@/types/journal";
+import type { SuppressedReason } from "@/types/engine";
+
+const SUPPRESSED_REASON_KEYS: Record<SuppressedReason, string> = {
+  countertrend: "dialog.suppressed_reason_countertrend",
+  trend: "dialog.suppressed_reason_countertrend",
+  chop: "dialog.suppressed_reason_chop",
+  history: "dialog.suppressed_reason_history",
+  cost: "dialog.suppressed_reason_cost",
+};
 
 const getSmartMoneyLabelKey = (label: string): string => {
   switch (label) {
@@ -186,7 +195,7 @@ export function AssetDetailDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        className="sm:max-w-2xl max-h-[85vh] border border-border text-foreground flex flex-col gap-0 p-0 overflow-hidden"
+        className="sm:w-[calc(100%-2rem)] sm:max-w-4xl max-h-[85vh] border border-border text-foreground flex flex-col gap-0 p-0 overflow-hidden"
         onCloseAutoFocus={(event) => {
           if (handingOffToSensei.current) event.preventDefault();
           handingOffToSensei.current = false;
@@ -595,26 +604,6 @@ function AssetDetailDialogContent({
                     </DialogClose>
                   )}
                   {tradingPlan && outlook.signal !== "neutral" && (
-                    <TradeSetupChartSettings
-                      showEma20={showEma20}
-                      onShowEma20Change={setShowEma20}
-                      showEma50={showEma50}
-                      onShowEma50Change={setShowEma50}
-                      showEma200={showEma200}
-                      onShowEma200Change={setShowEma200}
-                      showBollingerBands={showBollingerBands}
-                      onShowBollingerBandsChange={setShowBollingerBands}
-                      showVolume={showVolume}
-                      onShowVolumeChange={setShowVolume}
-                      showRsi={showRsi}
-                      onShowRsiChange={setShowRsi}
-                      showZones={showZones}
-                      onShowZonesChange={setShowZones}
-                      showGrid={showGrid}
-                      onShowGridChange={setShowGrid}
-                    />
-                  )}
-                  {tradingPlan && outlook.signal !== "neutral" && (
                     <Button
                       type="button"
                       variant="ghost"
@@ -696,10 +685,11 @@ function AssetDetailDialogContent({
                       <p className="text-xs leading-relaxed text-amber-700/90 dark:text-amber-300/90">
                         {t("dialog.suppressed_note", {
                           tier: outlook.tier,
-                          reason:
-                            outlook.regime === "low_volatility"
-                              ? t("dialog.suppressed_reason_chop")
-                              : t("dialog.suppressed_reason_countertrend"),
+                          reason: t(
+                            SUPPRESSED_REASON_KEYS[
+                              outlook.suppressedReason ?? "countertrend"
+                            ],
+                          ),
                         })}
                       </p>
                     </CardContent>
@@ -731,6 +721,26 @@ function AssetDetailDialogContent({
                     showRsi={showRsi}
                     showZones={showZones}
                     showGrid={showGrid}
+                    settings={
+                      <TradeSetupChartSettings
+                        showEma20={showEma20}
+                        onShowEma20Change={setShowEma20}
+                        showEma50={showEma50}
+                        onShowEma50Change={setShowEma50}
+                        showEma200={showEma200}
+                        onShowEma200Change={setShowEma200}
+                        showBollingerBands={showBollingerBands}
+                        onShowBollingerBandsChange={setShowBollingerBands}
+                        showVolume={showVolume}
+                        onShowVolumeChange={setShowVolume}
+                        showRsi={showRsi}
+                        onShowRsiChange={setShowRsi}
+                        showZones={showZones}
+                        onShowZonesChange={setShowZones}
+                        showGrid={showGrid}
+                        onShowGridChange={setShowGrid}
+                      />
+                    }
                   />
                 </>
               )}

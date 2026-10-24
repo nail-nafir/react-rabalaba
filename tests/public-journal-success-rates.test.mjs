@@ -163,3 +163,31 @@ test("engine-v7 success-rate migration blends scale-out legs with a breakeven to
   );
   assert.doesNotMatch(sql, /create policy/i);
 });
+
+test("engine-v8 migration lets the runner climb past TP3 and banks only TP1", () => {
+  const sql = readFileSync(
+    new URL(
+      "../supabase/migrations/20261019000001_engine_v8_runner.sql",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+
+  assert.match(sql, /drop constraint if exists journal_trades_highest_tp_check/i);
+  assert.match(sql, /check \(highest_tp_reached >= 0\) not valid/i);
+  assert.match(sql, /create or replace function public\.get_public_journal_success_rates\(\)/i);
+  // v8 banks one 50% leg; v7 keeps its 50/30 legs; older rows exit whole.
+  assert.match(sql, /when version >= 8 then least\(highest_tp_reached, 1\)/i);
+  assert.match(sql, /when version = 7 then greatest\(0, least\(/i);
+  assert.match(sql, /0\.5 \* \(take_profits\[1\] - entry_price\)/i);
+  assert.match(sql, /filter \(where move > entry_price \* 1e-9\)/i);
+  assert.match(
+    sql,
+    /revoke all on function public\.get_public_journal_success_rates\(\) from public/i,
+  );
+  assert.match(
+    sql,
+    /grant execute on function public\.get_public_journal_success_rates\(\)[\s\S]*to anon, authenticated/i,
+  );
+  assert.doesNotMatch(sql, /create policy/i);
+});

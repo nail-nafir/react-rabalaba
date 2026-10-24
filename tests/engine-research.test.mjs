@@ -32,6 +32,7 @@ test("research gate rejects the formerly accepted expectancy and PF regressions"
   assert.equal(passesMetrics({ ...pass, profitFactor: 1.4 }, baseline), false);
   assert.equal(passesMetrics({ ...pass, trades: 49 }, baseline), false);
   assert.equal(passesMetrics({ ...pass, maxDrawdownR: 6 }, baseline), false);
+  assert.equal(passesMetrics({ ...pass, winRate: 60 }, baseline), true, "expectancy-first: a lower win rate can pass");
 });
 
 test("net win rate includes breakeven and costs are stressed per trade", () => {
@@ -176,7 +177,7 @@ test("research scoring replaces volume before direction and retains the trend ga
   const { buildSignalSeriesFromCandles } = await load("/src/core/market/candles.ts");
   for (const direction of [1, -1]) {
     const bars = candles().map((c, i) => ({ ...c, close: 200 + direction * i * 0.2, high: 202 + direction * i * 0.2, low: 198 + direction * i * 0.2 }));
-    const input = { ...buildSignalSeriesFromCandles(bars), assetType: "crypto" };
+    const input = { ...buildSignalSeriesFromCandles(bars), assetType: "crypto", dailyEma50: bars.at(-1).close };
     const base = computeSignal(input);
     assert.deepEqual(computeSignal(input, { volumeScore: NaN, volumeReplacement: 1 }), base);
     const score = -direction;
@@ -192,24 +193,22 @@ test("research scoring replaces volume before direction and retains the trend ga
     const close = 100 + i * 0.06 + Math.sin(i / 6) * 2;
     return { open: close, close, high: close + 1, low: close - 1, volume: 1000 + i * 3, timestamp: 1000 + i * 3600 };
   });
-  const input = { ...buildSignalSeriesFromCandles(thresholdBars), assetType: "crypto" };
+  const input = { ...buildSignalSeriesFromCandles(thresholdBars), assetType: "crypto", dailyEma50: thresholdBars.at(-1).close };
   assert.equal(computeSignal(input, { volumeScore: -1, volumeReplacement: 1 }).signal, "neutral");
   assert.equal(computeSignal(input, { volumeScore: 1, volumeReplacement: 1 }).signal, "long");
 });
 
-test("entry filters handle narrow room, extension, unknown structure and both directions", async () => {
-  const { entryDiagnostics, passesEntryExperiment } = await load("/src/core/engine/research.ts");
+test("entry diagnostics measure structure room and extension for the journal audit", async () => {
+  const { entryDiagnostics } = await load("/src/core/engine/research.ts");
   const { computeTradingPlan } = await load("/src/core/engine/trading-plan.ts");
   const outlook = { signal: "long", indicators: { atr: 1, ema20: 97, support: 95, resistance: 101, recentSwingLow: 95, recentSwingHigh: 101, adx: 20 } };
   const plan = computeTradingPlan(outlook, 100, "us-stock");
   assert.equal(plan.stopLoss, 94.75);
-  assert.ok(entryDiagnostics(outlook, plan).structureRoomR < 0.2);
-  assert.equal(passesEntryExperiment("setup-room", outlook, plan), false);
-  assert.equal(passesEntryExperiment("extension", outlook, plan), false);
-  assert.equal(passesEntryExperiment("flow-filter", outlook, plan, { score: -0.25, source: "equity-ohlcv" }), false);
-  assert.equal(passesEntryExperiment("flow-filter", { ...outlook, signal: "short" }, plan, { score: 0.4, source: "binance-usdm" }), false);
-  assert.equal(passesEntryExperiment("flow-filter", outlook, plan, null), true);
-  assert.equal(passesEntryExperiment("setup-room", { ...outlook, indicators: { ...outlook.indicators, resistance: 90, recentSwingHigh: 90 } }, plan), true);
+  const diagnostics = entryDiagnostics(outlook, plan);
+  assert.ok(diagnostics.structureRoomR < 0.2);
+  assert.equal(diagnostics.extensionAtr, 3);
+  const clear = entryDiagnostics({ ...outlook, indicators: { ...outlook.indicators, resistance: 90, recentSwingHigh: 90 } }, plan);
+  assert.equal(clear.structureRoomR, null, "structure already passed is not a barrier");
 });
 
 test("scale-out replay equals Journal on same-bar stop ratchet, for long and short", async () => {
@@ -236,14 +235,15 @@ test("journal audit uses v7 scale-out, validates rows and reports unavailable di
   const { rowToFollowedTrade } = await load("/src/core/trade/journal-mapper.ts");
   const { computePnl, ENTRY_BAR_TOLERANCE_MS } = await load("/src/core/trade/follow-trade-model.ts");
   const row = { id: "one", symbol: "AAPL", asset_type: "us-stock", signal: "long", entry_price: 100, stop_loss: 94, close_price: 109, take_profits: [109, 115, 121], highest_tp_reached: 2, engine_version: "engine-v7", opened_at: "2026-01-01T01:00:00Z", closed_at: "2026-01-01T02:00:00Z", created_at: "2026-01-01T01:05:00Z", decision_candle_closed_at: "2026-01-01T01:00:00Z", status: "sl" };
-  const result = journalTrades([row, { ...row, id: "bad", close_price: null }], { rowToFollowedTrade, computePnl, costs: { default: { fee: 0.0002, slippage: 0.0003 } } });
+  const costs = { "us-stock": 0.0005 };
+  const result = journalTrades([row, { ...row, id: "bad", close_price: null }], { rowToFollowedTrade, computePnl, costs });
   assert.equal(result.rejected.length, 1);
   assert.ok(Math.abs(result.trades[0].grossR - 1.8) < 1e-12);
   assert.ok(result.trades[0].r < result.trades[0].grossR);
   assert.equal(result.trades[0].diagnostics.publicationLagSeconds, 300);
   assert.equal(result.trades[0].diagnostics.extensionAtr, null);
   assert.deepEqual(excursions(result.trades[0], []), { mfeRUpperBound: null, maeRUpperBound: null });
-  const containingBar = journalTrades([{ ...row, opened_at: "2026-01-01T02:00:05Z" }], { rowToFollowedTrade, computePnl, costs: { default: { fee: 0.0002, slippage: 0.0003 } }, entryBarToleranceMs: ENTRY_BAR_TOLERANCE_MS });
+  const containingBar = journalTrades([{ ...row, opened_at: "2026-01-01T02:00:05Z" }], { rowToFollowedTrade, computePnl, costs, entryBarToleranceMs: ENTRY_BAR_TOLERANCE_MS });
   assert.equal(containingBar.rejected.length, 0);
   assert.equal(containingBar.trades[0].exitTimestamp, containingBar.trades[0].entryTimestamp);
 });
@@ -251,12 +251,13 @@ test("journal audit uses v7 scale-out, validates rows and reports unavailable di
 test("journal entry reconstruction uses only the recorded decision's history", async () => {
   const { sessionStartIndices, entryDiagnostics } = await load("/src/core/engine/research.ts");
   const { adaptYahooChart } = await load("/src/services/adapters/yahoo-adapter.ts");
+  const { ENGINE_VERSION } = await load("/src/constants/signals.ts");
   const input = candles(1500);
-  const row = { engineVersion: "engine-v7", direction: "long", decisionTimestamp: input[1470].timestamp, entryTimestamp: input[1471].timestamp + 5,
+  const row = { engineVersion: ENGINE_VERSION, direction: "long", decisionTimestamp: input[1470].timestamp, entryTimestamp: input[1471].timestamp + 5,
     exitTimestamp: input[1474].timestamp, entryPrice: input[1471].open, initialStop: input[1471].open - 3, diagnostics: {} };
   const raw = { meta: { symbol: "AAPL", exchangeTimezoneName: "UTC" } };
   const one = structuredClone(row), two = structuredClone(row);
-  const deps = { sessionStartIndices, entryDiagnostics, adaptYahooChart };
+  const deps = { sessionStartIndices, entryDiagnostics, adaptYahooChart, engineVersion: ENGINE_VERSION };
   reconstructJournalEntries([one], raw, input, deps);
   reconstructJournalEntries([two], raw, input.map((c, i) => i > 1474 ? { ...c, close: 1000, high: 1001, volume: 1e9 } : c), deps);
   assert.equal(one.diagnostics.entrySource, "reconstructed-current-history");

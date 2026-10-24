@@ -350,6 +350,22 @@ test("checkpoint: short TP2, a two-level jump, and a legacy row without partial"
   assert.equal(legacy.includes("PARTIAL"), false);
 });
 
+test("checkpoint: an engine-v8 runner keeps its stop at TP2 and prices virtual rungs", async () => {
+  const module = await loadModule(ALERTS);
+  const tp2 = renderCheckpoints(module, [
+    { ...CHECKPOINT, highest_tp_reached: 2, from_tp_reached: 1, stop_rung: 0, stop_moved: false },
+  ]);
+  assert.ok(
+    tp2.includes("✅ **SOL-USD** • LONG • A\n↳ TP2: `@104` `(+4%)`\n↳ SL: `@100` `(ENTRY)`"),
+    tp2,
+  );
+  assert.equal(tp2.includes("PARTIAL"), false, "TP2 banks nothing for the runner");
+  const tp4 = renderCheckpoints(module, [
+    { ...CHECKPOINT, highest_tp_reached: 4, from_tp_reached: 3, stop_loss: 104, stop_rung: 2, stop_moved: true },
+  ]);
+  assert.ok(tp4.includes("↳ TP4: `@108` `(+8%)`\n↳ SL BARU: `@104` `(TP2)`"), tp4);
+});
+
 test("checkpoint: a trade that also closed this run reports only its outcome", async () => {
   const module = await loadModule(ALERTS);
   const msg = renderCheckpoints(

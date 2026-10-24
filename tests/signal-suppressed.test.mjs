@@ -95,6 +95,8 @@ async function computeFromCandles(candles, options = {}) {
     ...buildSignalSeriesFromCandles(candles),
     assetType: "us-stock",
     timeframe: "swing",
+    // Neutral daily anchor: passes the history gate, blocks neither side.
+    dailyEma50: candles.at(-1).close,
     ...options,
   });
 }
@@ -127,6 +129,7 @@ test("chop filter holds a squeeze lean to NEUTRAL and flags it suppressed", asyn
   assert.equal(result.regime, "low_volatility");
   assert.equal(result.signal, "neutral");
   assert.equal(result.suppressed, true);
+  assert.equal(result.suppressedReason, "chop");
   // The raw lean genuinely crossed the threshold before being held back.
   assert.ok(Math.abs(result.directionScore) >= 0.3);
   assert.ok(
@@ -142,7 +145,10 @@ test("invariant: suppressed === true implies signal is neutral", async () => {
     candlesFromCloses(SQUEEZE_SUPPRESSED_CLOSES),
   ];
   for (const candles of scenarios) {
-    const r = await computeFromCandles(candles);
-    if (r.suppressed) assert.equal(r.signal, "neutral");
+    for (const options of [{}, { dailyEma50: undefined }, { assetType: "crypto" }]) {
+      const r = await computeFromCandles(candles, options);
+      if (r.suppressed) assert.equal(r.signal, "neutral");
+      assert.equal(r.suppressed, r.suppressedReason != null, "a hold always names its gate");
+    }
   }
 });

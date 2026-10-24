@@ -2,7 +2,7 @@ import type { Outlook } from "@/types/engine";
 import type { TradingPlan, AssetType } from "@/types/asset";
 
 export function computeTradingPlan(
-  outlook: Outlook,
+  outlook: Pick<Outlook, "signal" | "indicators">,
   currentPrice: number,
   assetType: AssetType
 ): TradingPlan | null {

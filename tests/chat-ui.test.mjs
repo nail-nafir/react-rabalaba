@@ -248,22 +248,22 @@ test("chat copy, locale parity, and widget primitives stay consistent", () => {
   );
   assert.match(
     assetDialog,
-    /className="sm:max-w-2xl/,
+    /className="sm:w-\[calc\(100%-2rem\)\] sm:max-w-4xl/,
     "Asset detail dialog is the width source of truth",
   );
   assert.match(
     tradeDialog,
-    /<DialogContent className="sm:max-w-2xl/,
+    /<DialogContent className="sm:w-\[calc\(100%-2rem\)\] sm:max-w-4xl/,
     "Trade detail dialog is the width source of truth",
   );
   assert.match(
     assetDialog,
-    /className="sm:max-w-2xl max-h-\[85vh\]/,
+    /className="sm:w-\[calc\(100%-2rem\)\] sm:max-w-4xl max-h-\[85vh\]/,
     "Asset detail dialog is the height source of truth",
   );
   assert.match(
     tradeDialog,
-    /<DialogContent className="sm:max-w-2xl max-h-\[85vh\]/,
+    /<DialogContent className="sm:w-\[calc\(100%-2rem\)\] sm:max-w-4xl max-h-\[85vh\]/,
     "Trade detail dialog is the height source of truth",
   );
   const popoverContentStart = widget.indexOf("<PopoverContent", widget.indexOf("export function ResearchCopilot"));
@@ -315,12 +315,12 @@ test("chat copy, locale parity, and widget primitives stay consistent", () => {
   );
   assert.match(
     journalSettings,
-    /className="sm:max-w-2xl max-h-\[85vh\] overflow-y-auto border border-border text-foreground"/,
+    /className="sm:w-\[calc\(100%-2rem\)\] sm:max-w-4xl max-h-\[85vh\] overflow-y-auto border border-border text-foreground"/,
     "Journal settings must share Trade Detail height",
   );
   assert.match(
     userTestimonial,
-    /className="sm:max-w-2xl max-h-\[85vh\] overflow-y-auto border border-border text-foreground"/,
+    /className="sm:w-\[calc\(100%-2rem\)\] sm:max-w-4xl max-h-\[85vh\] overflow-y-auto border border-border text-foreground"/,
     "User Testimonial must share Trade Detail height",
   );
   assert.doesNotMatch(

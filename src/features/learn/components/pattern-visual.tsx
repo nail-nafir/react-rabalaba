@@ -3265,9 +3265,10 @@ export const PatternVisual: React.FC<PatternVisualProps> = ({
           <circle cx="145" cy="40" r="3.5" fill={green} />
           <circle cx="180" cy="20" r="3.5" fill={green} />
 
-          {/* Stop ladder: initial, then entry after TP1, then TP1 after TP2 */}
+          {/* Runner stop ladder: initial, entry after TP1 (held through TP2),
+              then TP1 once TP3 is reached */}
           <path
-            d="M 25 120 L 105 120 L 105 100 L 145 100 L 145 60 L 185 60"
+            d="M 25 120 L 105 120 L 105 100 L 180 100 L 180 60 L 185 60"
             fill="none"
             stroke={warning}
             strokeWidth="1.5"

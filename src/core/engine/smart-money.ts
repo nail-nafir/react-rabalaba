@@ -1,7 +1,5 @@
 import type { SmartMoney } from "@/types/asset";
-import type { Outlook } from "@/types/engine";
 import { SMART_MONEY } from "@/constants/signals";
-import { alignmentFor, tierFor } from "./benchmark-derate";
 
 /** Labels that mean "no directional lean" — used to keep UI color in sync. */
 export const NEUTRAL_POSITIONING_LABEL = "Neutral positioning";
@@ -25,8 +23,8 @@ export function isNeutralPositioning(label: string): boolean {
  *    squeeze-DOWN risk (and vice-versa). Getting this backwards inverts signals.
  *  - Long/short account ratio extremes add mild contrarian weight.
  *
- * The score nudges conviction modestly (±MAX_CONVICTION_ADJ); it never flips a
- * technical signal on its own. All functions pure; applySmartMoney is immutable.
+ * The score is display-only evidence (and a research input); it never changes
+ * the executable signal. Pure.
  */
 export interface PositioningInput {
   openInterest?: number;
@@ -116,46 +114,4 @@ export function derivePositioning(input: PositioningInput): SmartMoney {
 function clampUnit(value: number): number {
   if (!Number.isFinite(value)) return 0;
   return Math.max(-1, Math.min(1, value));
-}
-
-/**
- * Nudge a signal's conviction by how much positioning agrees with its direction
- * (bounded to ±MAX_CONVICTION_ADJ). Positioning that supports the trade boosts
- * it; positioning that opposes it (e.g. a LONG into crowded longs) dampens it
- * and adds a note. Never flips the signal. Returns a NEW outlook.
- */
-export function applySmartMoney(outlook: Outlook, sm: SmartMoney): Outlook {
-  if (outlook.signal === "neutral") return outlook;
-
-  const dir = outlook.signal === "long" ? 1 : -1;
-  // agreement ∈ [-1..1]: + when positioning supports the signal, − when against.
-  const agreement =
-    Math.sign(sm.positioningScore) === dir
-      ? Math.abs(sm.positioningScore)
-      : -Math.abs(sm.positioningScore);
-  if (agreement === 0) return { ...outlook /* unchanged conviction */ };
-
-  const factor = 1 + agreement * SMART_MONEY.MAX_CONVICTION_ADJ;
-  const directionScore = clampUnit(outlook.directionScore * factor);
-  const strength = Math.max(
-    0,
-    Math.min(100, Math.round(outlook.strength * factor)),
-  );
-
-  const note =
-    agreement > 0
-      ? `Smart money: ${sm.label} supports this ${outlook.signal.toUpperCase()} — conviction nudged up.`
-      : `Smart money: ${sm.label} opposes this ${outlook.signal.toUpperCase()} — conviction dampened.`;
-
-  return {
-    ...outlook,
-    directionScore,
-    strength,
-    tier: tierFor(strength),
-    technicalAlignment: alignmentFor(strength),
-    reasons: {
-      ...outlook.reasons,
-      warnings: [...outlook.reasons.warnings, note],
-    },
-  };
 }

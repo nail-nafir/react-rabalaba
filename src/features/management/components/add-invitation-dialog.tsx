@@ -116,7 +116,7 @@ function InviteFormContent({ origin, saving, setSaving }: InviteFormProps) {
     const url = `${origin}/invite/${createdCode}`;
     return (
       <DialogContent
-        className="sm:max-w-md border border-border text-foreground min-w-0"
+        className="sm:max-w-md border border-border text-foreground"
         showCloseButton={!saving}
       >
         <DialogHeader>
@@ -181,7 +181,7 @@ function InviteFormContent({ origin, saving, setSaving }: InviteFormProps) {
 
   return (
     <DialogContent
-      className="sm:max-w-md border border-border text-foreground min-w-0"
+      className="sm:max-w-md border border-border text-foreground"
       showCloseButton={!saving}
     >
       <DialogHeader>

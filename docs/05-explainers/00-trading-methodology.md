@@ -1,6 +1,6 @@
 # Metodologi Trading — Trading Methodology
 
-Status verifikasi: 2026-09-30 | Verification status: 2026-09-30 — engine v7 (gate tren multi-timeframe | multi-timeframe trend gate, partial TP 50/30/20), episode `journal_signal_states`, tangga SL progresif | progressive stop ladder, impas dikecualikan dari win rate publik | breakeven excluded from public win rate, MIN_CALIBRATION_SAMPLE=30, proyek react-rabalaba.
+Status verifikasi: 2026-10-19 | Verification status: 2026-10-19 — engine v8 (gate riwayat dan biaya | history and cost gates, runner tangga | ladder runner), engine v7 (gate tren multi-timeframe | multi-timeframe trend gate), episode `journal_signal_states`, tangga SL progresif | progressive stop ladder, impas dikecualikan dari win rate publik | breakeven excluded from public win rate, MIN_CALIBRATION_SAMPLE=30, proyek react-rabalaba.
 
 [Bahasa Indonesia](#bagian-id) · [English](#english-part)
 
@@ -95,7 +95,10 @@ Sumber implementasi: [engine sinyal](../../src/core/engine/signals.ts), [adapter
 - Regime diperiksa berurutan sehingga squeeze didahulukan sebelum tren dan volatilitas tinggi.
 - Skor akhir adalah rata-rata tertimbang kategori setelah pengali regime dan konfirmasi timeframe; skor ≥ambang menghasilkan kandidat LONG, ≤−ambang kandidat SHORT.
 - Kandidat melawan tren ditahan kecuali divergensi RSI mendukung arah kandidat atau `|skor| ≥0,60`.
-- **Gate tren multi-timeframe (engine v7):** LONG hanya terbit bila close ≥ EMA200 candle sinyal, ≥ EMA200 timeframe atas (resample 4 candle), dan ≥ EMA50 close harian yang sudah selesai; SHORT kebalikannya. Semua anchor dihitung dari jendela yang sama dengan sinyal (tanpa fetch tambahan); anchor yang datanya kurang (misal saham dengan <50 hari selesai) dilewati. Kandidat yang gagal gate menjadi Netral dengan status ditahan ("tren besar lagi berlawanan"). Validasi walk-forward: expectancy holdout naik dari −0,108R ke +0,006R, reversal whipsaw turun dari 25% ke ~6%.
+- **Gate tren multi-timeframe (engine v7):** LONG hanya terbit bila close ≥ EMA200 candle sinyal, ≥ EMA200 timeframe atas (resample 4 candle), dan ≥ EMA50 close harian yang sudah selesai; SHORT kebalikannya. Semua anchor dihitung dari jendela yang sama dengan sinyal (tanpa fetch tambahan); anchor EMA200 yang datanya kurang (misal EMA200 4 jam untuk saham) dilewati, sedangkan EMA50 harian yang belum tersedia kini ditahan gate riwayat v8. Kandidat yang gagal gate menjadi Netral dengan status ditahan ("tren besar lagi berlawanan"). Validasi walk-forward: expectancy holdout naik dari −0,108R ke +0,006R, reversal whipsaw turun dari 25% ke ~6%.
+- **Gate riwayat (engine v8):** kandidat ditahan Netral (alasan "riwayat belum cukup") sampai jendela memuat minimal 50 candle harian selesai, karena gate tren membutuhkan EMA50 harian; listing baru tidak bisa trade tanpa cek tren besar.
+- **Gate biaya (engine v8):** kandidat ditahan Netral (alasan "stop terlalu sempit dibanding biaya") bila biaya pulang pergi melebihi 10% jarak stop (`MAX_COST_TO_RISK`). Asumsi biaya per sisi `TRADE_COSTS`: kripto 0,10%, saham US 0,02%, saham ID 0,20% (fee broker + PPh jual), komoditas 0,02%, forex 0,01%; stop minimum efektif kripto 2%, US 0,4%, ID 4%, komoditas 0,4%, forex 0,2%. Gate dihitung di close candle keputusan; setup eksekusi tetap memakai open candle berikutnya.
+- Grade/strength tidak dijadikan filter: replay 2 tahun menunjukkan win rate setiap grade setara (36–40%) dan grade A tidak lebih baik setelah biaya.
 - Kekuatan = `round(|skor| × 100)`; tier A ≥80, B ≥60, C di bawahnya.
 - Konteks benchmark BTC/IHSG/S&P dapat menurunkan skor dan kekuatan berlawanan menjadi 60% lalu menghitung tier ulang; penurunan tersebut tidak membalik atau menyembunyikan arah mentah.
 - Smart money, fundamental, akumulasi, dan relative strength pada jalur utama sebagai informasi tambahan, bukan pemicu entry.
@@ -121,29 +124,31 @@ Server memeriksa syarat berikut sebelum mencatat trade baru:
   - R:R memakai jarak struktur lawan dibagi `r` jika ≥1 dan dibatasi maksimal 4; fallback ADX >30 → 2, >25 → 1,75, selain itu 1,5.
   - LONG: `TP1 = entry + r×RR`, `TP2 = entry + r×(RR+1)`, `TP3 = entry + r×(RR+2)`; SHORT memakai pengurangan setara.
 - Setelah pencatatan, entry, TP, SL awal, dan R:R tersimpan sebagai snapshot; harga baru tidak menghitung ulang setup trade aktif.
-- Jurnal menyimpan versi engine v7 dan waktu candle keputusan untuk audit kelompok aturan.
+- Jurnal menyimpan versi engine (kini engine v8) dan waktu candle keputusan untuk audit kelompok aturan.
 
 ### 5. Setup tetap dan SL progresif
 
-- SL awal sebagai bagian setup tetap dan denominator R; SL aktif mengikuti milestone tertinggi: sebelum TP1 = SL awal, setelah TP1 = entry, setelah TP2 = TP1; TP3 menutup sisa posisi.
-- **Partial TP engine v7:** 50% posisi terjual di TP1, 30% di TP2, sisa 20% berjalan ke TP3 atau SL aktif (`SCALE_OUT_FRACTIONS`). Tangga SL tidak berubah; yang berubah hanya hasil yang dibukukan. Trade sebelum v7 tetap tanpa penjualan sebagian.
-- Mekanik progressive exit v4 bergerak monoton dan tidak pernah mundur.
-- Contoh mekanik LONG engine v7 (ILUSTRASI, bukan sinyal real): entry 50, TP 100/200/300, SL awal 20 (risiko 30 per unit).
+- SL awal sebagai bagian setup tetap dan denominator R. **Engine v8 (runner tangga):** SL aktif sebelum TP1 = SL awal; setelah TP1 dan TP2 = entry; setelah TP3 = TP1; setiap anak tangga berikutnya menaikkan SL satu anak tangga (selalu dua anak tangga di belakang level tertinggi); tanpa exit final, posisi selesai hanya oleh SL aktif atau reversal.
+- **Partial TP engine v8:** 50% posisi terjual di TP1 (`SCALE_OUT_FRACTIONS[0]`), sisa 50% menjadi runner. Anak tangga setelah TP3 (TP4, TP5, …) dihitung dari jarak TP2 − TP1 (1R) tanpa kolom DB baru; `highest_tp_reached` mencatat anak tangga tertinggi dan bisa melebihi 3.
+- **Engine v7** (trade lama yang masih terbuka tetap memakai aturannya): 50% di TP1, 30% di TP2, 20% di TP3 atau SL aktif; SL setelah TP2 = TP1; TP3 menutup sisa posisi. Trade sebelum v7 tanpa penjualan sebagian.
+- Mekanik progressive exit bergerak monoton dan tidak pernah mundur. Trade yang lebih tua dari jendela 60 hari direplay ulang dari candle entry (cron mengambil riwayat 1 jam sejak entry), jadi SL yang sudah naik tidak hilang.
+- Contoh mekanik LONG engine v8 (ILUSTRASI, bukan sinyal real): entry 50, TP 100/200/300, SL awal 20 (risiko 30 per unit), langkah tangga 100.
 
 | Perjalanan harga | Setup tersimpan | SL aktif / hasil |
 |---|---|---|
 | Entry tercatat di 50 | Entry 50, SL awal 20, TP 100/200/300 | SL aktif 20 |
 | Harga naik ke 80; browser dibuka ulang | Tetap sama | SL aktif 20; belum ada exit |
 | TP1 100 tersentuh | Tetap sama | 50% terjual di 100; SL aktif naik ke 50 |
-| Setelah TP1 harga kembali ke 50 | Tetap sama untuk audit | Sisa 50% tutup di 50; hasil +25 per unit (+0,83R) sebelum biaya, tercatat profit |
-| TP2 200 tersentuh | Tetap sama | 30% terjual di 200; SL aktif naik ke 100 |
-| Setelah TP2 harga kembali ke 100 | Tetap sama untuk audit | Sisa 20% tutup di 100; hasil +80 per unit (+2,67R); exit `progressive_stop` |
-| TP3 300 tersentuh sebelum stop | Tetap sama untuk audit | Sisa 20% tutup di 300; hasil +120 per unit (+4R); exit `final_take_profit` |
+| Setelah TP1 harga kembali ke 50 | Tetap sama untuk audit | Sisa 50% tutup di 50; hasil +25 per unit (+0,83R) sebelum biaya; exit `breakeven_stop`, tercatat profit |
+| TP2 200 tersentuh | Tetap sama | Checkpoint; SL aktif tetap 50 |
+| TP3 300 tersentuh | Tetap sama | Tidak ada exit; SL aktif naik ke 100 (TP1) |
+| Setelah TP3 harga kembali ke 100 | Tetap sama untuk audit | Sisa 50% tutup di 100; hasil +50 per unit (+1,67R); exit `progressive_stop` |
+| Harga lanjut ke 500 (TP5 virtual) lalu turun ke 300 | Tetap sama untuk audit | SL aktif 300 (TP3); sisa 50% tutup di 300; hasil +150 per unit (+5R); exit `progressive_stop` |
 
-- Contoh SHORT mengikuti pola rumus target (ILUSTRASI, bukan sinyal real): entry 100, SL awal 108, R:R 1,5, TP 88/80/72; penurunan ke 95 tidak mengubah setup; TP1 88 memindahkan SL aktif ke 100; TP2 80 ke 88; TP3 72 menutup seluruh posisi; rebound ke 88 setelah TP2 menghasilkan `0,5×12 + 0,3×20 + 0,2×12 = 14,4` per unit atau `14,4/8 = 1,8R` sebelum biaya (trade sebelum v7 tanpa partial: `12/8 = 1,5R`).
-- Gross R LONG `(exit − entry) / |entry − SL awal|`; SHORT `(entry − exit) / |entry − SL awal|`; engine v7 menjumlahkan leg yang sudah terjual (`fraksi × (TP − entry)`) dengan sisa posisi di exit; denominator tidak mengecil saat SL aktif bergerak. Satu sumber hitung: `computePnl` di `src/core/trade/follow-trade-model.ts` (SQL win rate publik memakai rumus yang sama).
-- Dialog market menampilkan SL awal; perjalanan SL aktif dan milestone mengikuti jurnal.
-- Hasil impas dikecualikan dari win rate publik; metrik all-time memakai `win / (win + loss)`. Impas memakai toleransi 1e-9 dari harga entry agar sisa pembulatan float tidak terbaca untung atau rugi; pada v7, SL di entry setelah TP1 tetap profit karena 50% posisi sudah terkunci.
+- Contoh SHORT engine v8 (ILUSTRASI, bukan sinyal real): entry 100, SL awal 108, R:R 1,5, TP 88/80/72; TP1 88 memindahkan SL aktif ke 100; TP2 80 hanya checkpoint; TP3 72 memindahkan SL ke 88; TP4 virtual 64 memindahkan SL ke 80; rebound ke 80 setelah TP4 menghasilkan `0,5×12 + 0,5×20 = 16` per unit atau `16/8 = 2R` sebelum biaya.
+- Gross R LONG `(exit − entry) / |entry − SL awal|`; SHORT `(entry − exit) / |entry − SL awal|`; engine v8 menjumlahkan 50% di TP1 dengan sisa posisi di exit, engine v7 menjumlahkan leg 50/30 yang sudah terjual; denominator tidak mengecil saat SL aktif bergerak. Satu sumber hitung: `computePnl` di `src/core/trade/follow-trade-model.ts` (SQL win rate publik memakai rumus yang sama).
+- Dialog market menampilkan SL awal; perjalanan SL aktif dan milestone mengikuti jurnal. Badge trade berjalan dibatasi "TP 3/3"; trade tertutup yang sempat lebih tinggi menampilkan "Sempat TPn".
+- Hasil impas dikecualikan dari win rate publik; metrik all-time memakai `win / (win + loss)`. Impas memakai toleransi 1e-9 dari harga entry agar sisa pembulatan float tidak terbaca untung atau rugi; pada v7 dan v8, SL di entry setelah TP1 tetap profit karena 50% posisi sudah terkunci.
 
 ### 6. Wick, candle ambigu, dan gap
 
@@ -175,10 +180,10 @@ Server memeriksa syarat berikut sebelum mencatat trade baru:
 | Kekuatan / tier | Keselarasan kategori teknikal terkini, konfirmasi timeframe, dan penurunan conviction benchmark | 71% bukan peluang menang 71% dan bukan bukti entry tercatat. |
 | Keberhasilan tabel market | Agregat jurnal all-time per simbol: `win / (win + loss)`; impas dikecualikan | Mengukur trade server selesai; angka identik untuk free dan premium. |
 | Statistik jurnal | Trade simulasi tersimpan dalam filter/periode dashboard; hasil memakai entry/SL awal dan exit tercatat | Periode dan populasi trade dapat berbeda dari angka all-time. |
-| Backtest dan kalibrasi dialog | Simulasi walk-forward pada histori tersedia dengan exit `scaleOut` yang sama seperti jurnal v7; kalibrasi tier/regime memerlukan MIN_CALIBRATION_SAMPLE=30 | Beda jendela, populasi, biaya, dan mekanik eksekusi reversal dari jurnal live. |
+| Backtest dan kalibrasi dialog | Simulasi walk-forward pada histori tersedia dengan exit `runner` yang sama seperti jurnal v8; kalibrasi tier/regime memerlukan MIN_CALIBRATION_SAMPLE=30 | Beda jendela, populasi, biaya, dan mekanik eksekusi reversal dari jurnal live. |
 
 - Backtest mengambil keputusan pada candle selesai dan entry di open berikutnya; reversal backtest dieksekusi di open berikutnya, sedangkan jurnal produksi memakai close candle terkoroborasi; backtest dapat menutup trade di akhir data.
-- Biaya per sisi: kripto fee 0,04% + slippage 0,06%; lainnya 0,02% + 0,03%; nilai net backtest tidak identik dengan gross P&L jurnal.
+- Biaya per sisi mengikuti `TRADE_COSTS` (kripto 0,10%, saham US 0,02%, saham ID 0,20%, komoditas 0,02%, forex 0,01%); nilai net backtest tidak identik dengan gross P&L jurnal.
 - Tidak ada angka di atas yang menjamin hasil trade berikutnya.
 
 ### 9. Interval pembaruan dan kegagalan
@@ -302,7 +307,10 @@ Implementation sources: [signal engine](../../src/core/engine/signals.ts), [Yaho
 - Regimes evaluate in order so squeeze precedes trend and high volatility.
 - The final score is the regime-weighted category average plus timeframe confirmation; score ≥ threshold gives LONG, ≤ negative threshold gives SHORT.
 - Counter-trend candidates stay withheld unless RSI divergence supports the candidate or `|score| ≥0.60`.
-- **Multi-timeframe trend gate (engine v7):** LONG publishes only when close ≥ the signal-candle EMA200, ≥ the higher-timeframe EMA200 (4-candle resample), and ≥ the EMA50 of completed daily closes; SHORT reverses the inequalities. Every anchor comes from the same window as the signal (no extra fetch); an anchor the window cannot support (for example stocks with <50 finished days) is skipped. A candidate failing the gate turns Neutral and is marked held ("big trend is against it"). Walk-forward validation: holdout expectancy rose from −0.108R to +0.006R and reversal whipsaws fell from 25% to ~6%.
+- **Multi-timeframe trend gate (engine v7):** LONG publishes only when close ≥ the signal-candle EMA200, ≥ the higher-timeframe EMA200 (4-candle resample), and ≥ the EMA50 of completed daily closes; SHORT reverses the inequalities. Every anchor comes from the same window as the signal (no extra fetch); an EMA200 anchor the window cannot support (for example the 4-hour EMA200 for stocks) is skipped, while a missing daily EMA50 is now held by the v8 history gate. A candidate failing the gate turns Neutral and is marked held ("big trend is against it"). Walk-forward validation: holdout expectancy rose from −0.108R to +0.006R and reversal whipsaws fell from 25% to ~6%.
+- **History gate (engine v8):** a candidate is held Neutral (reason "history too short") until the window holds at least 50 completed daily candles, because the trend gate needs the daily EMA50; a fresh listing cannot trade without the long-horizon check.
+- **Cost gate (engine v8):** a candidate is held Neutral (reason "stop too tight for costs") when the round trip costs more than 10% of the stop distance (`MAX_COST_TO_RISK`). Per-side cost assumptions in `TRADE_COSTS`: crypto 0.10%, US stocks 0.02%, ID stocks 0.20% (broker fee + sales tax), commodities 0.02%, forex 0.01%; effective minimum stops are crypto 2%, US 0.4%, ID 4%, commodities 0.4%, forex 0.2%. The gate prices at the decision-candle close; the executable setup still uses the next candle open.
+- Grade/strength is not a filter: a 2-year replay shows every grade wins at a similar rate (36–40%) and grade A is not better after costs.
 - Strength is `round(|score| × 100)`; tier A ≥80, B ≥60, C below.
 - BTC/IHSG/S&P benchmark context can reduce opposing score and strength to 60% and recalculate tier; the reduction never reverses or hides raw direction.
 - Smart money, fundamentals, accumulation, and relative strength on the canonical path provide supporting information, not entry triggers.
@@ -328,29 +336,31 @@ Before recording a trade, the server checks:
   - R:R from opposing-structure distance divided by `r` when ≥1, capped at 4; fallback ADX >30 → 2, >25 → 1.75, otherwise 1.5.
   - LONG targets: `TP1 = entry + r×RR`, `TP2 = entry + r×(RR+1)`, `TP3 = entry + r×(RR+2)`; SHORT subtracts the same distances.
 - After recording, entry, TPs, initial SL, and R:R become a saved snapshot; later prices never recalculate the active setup.
-- The journal stores engine v7 version and decision-candle time for rule-cohort audit.
+- The journal stores the engine version (now engine v8) and decision-candle time for rule-cohort audit.
 
 ### 5. Fixed setup and progressive SL
 
-- Initial SL stays fixed as the R denominator; active SL follows the highest milestone: initial SL before TP1, entry after TP1, TP1 after TP2; TP3 closes the remaining position.
-- **Engine v7 partial take profit:** 50% of the position sells at TP1, 30% at TP2, and the last 20% rides to TP3 or the active SL (`SCALE_OUT_FRACTIONS`). The stop ladder is unchanged; only the booked result changes. Trades before v7 keep selling no fraction.
-- Progressive exit v4 moves monotonically and never steps back.
-- Illustrative engine v7 LONG mechanics (ILLUSTRATION, not a real signal): entry 50, TPs 100/200/300, initial SL 20 (30 risk per unit).
+- Initial SL stays fixed as the R denominator. **Engine v8 (ladder runner):** active SL before TP1 is the initial SL; after TP1 and TP2 it is entry; after TP3 it is TP1; each later rung raises it one rung (always two rungs behind the highest level reached); there is no final exit, so the position ends only at the active SL or a reversal.
+- **Engine v8 partial take profit:** 50% of the position sells at TP1 (`SCALE_OUT_FRACTIONS[0]`) and the other 50% becomes the runner. Rungs past TP3 (TP4, TP5, …) use the TP2 − TP1 spacing (1R) with no new DB column; `highest_tp_reached` records the highest rung and can exceed 3.
+- **Engine v7** (open legacy trades keep their own rules): 50% at TP1, 30% at TP2, 20% at TP3 or the active SL; SL after TP2 is TP1; TP3 closes the remaining position. Trades before v7 sell no fraction.
+- Progressive exit moves monotonically and never steps back. Trades older than the 60-day window replay from their entry candle (the cron fetches 1h history since entry), so a raised SL is never lost.
+- Illustrative engine v8 LONG mechanics (ILLUSTRATION, not a real signal): entry 50, TPs 100/200/300, initial SL 20 (30 risk per unit), ladder step 100.
 
 | Price journey | Saved setup | Active SL / outcome |
 |---|---|---|
 | Entry recorded at 50 | Entry 50, initial SL 20, TPs 100/200/300 | Active SL 20 |
 | Price reaches 80; browser reopens | Unchanged | Active SL 20; no exit |
 | TP1 at 100 touched | Unchanged | 50% sells at 100; active SL moves to 50 |
-| Price returns to 50 after TP1 | Retained for audit | Remaining 50% exits at 50; +25 per unit (+0.83R) before costs, recorded as profit |
-| TP2 at 200 touched | Unchanged | 30% sells at 200; active SL moves to 100 |
-| Price returns to 100 after TP2 | Retained for audit | Remaining 20% exits at 100; +80 per unit (+2.67R); `progressive_stop` |
-| TP3 at 300 touched before stop | Retained for audit | Remaining 20% exits at 300; +120 per unit (+4R); `final_take_profit` |
+| Price returns to 50 after TP1 | Retained for audit | Remaining 50% exits at 50; +25 per unit (+0.83R) before costs; `breakeven_stop`, recorded as profit |
+| TP2 at 200 touched | Unchanged | Checkpoint; active SL stays at 50 |
+| TP3 at 300 touched | Unchanged | No exit; active SL moves to 100 (TP1) |
+| Price returns to 100 after TP3 | Retained for audit | Remaining 50% exits at 100; +50 per unit (+1.67R); `progressive_stop` |
+| Price runs to 500 (virtual TP5), then falls to 300 | Retained for audit | Active SL 300 (TP3); remaining 50% exits at 300; +150 per unit (+5R); `progressive_stop` |
 
-- SHORT following the target formula (ILLUSTRATION, not a real signal): entry 100, initial SL 108, R:R 1.5, TPs 88/80/72; a decline to 95 changes no level; TP1 at 88 moves active SL to 100; TP2 at 80 moves it to 88; TP3 at 72 closes the whole position; a rebound to 88 after TP2 yields `0.5×12 + 0.3×20 + 0.2×12 = 14.4` per unit or `14.4/8 = 1.8R` before costs (pre-v7 trades without partials: `12/8 = 1.5R`).
-- Gross R is `(exit − entry) / |entry − initial SL|` for LONG and `(entry − exit) / |entry − initial SL|` for SHORT; engine v7 adds the sold legs (`fraction × (TP − entry)`) to the remaining position at exit; the denominator never shrinks as active SL moves. One calculation source: `computePnl` in `src/core/trade/follow-trade-model.ts` (the public win-rate SQL mirrors it).
-- The market dialog shows initial SL; the journal tracks active-stop progression and milestones.
-- Breakeven results stay excluded from the public win rate; the all-time metric uses `wins / (wins + losses)`. Breakeven uses a 1e-9-of-entry tolerance so float rounding never reads as profit or loss; in v7 an entry stop after TP1 stays a profit because 50% is already banked.
+- Engine v8 SHORT (ILLUSTRATION, not a real signal): entry 100, initial SL 108, R:R 1.5, TPs 88/80/72; TP1 at 88 moves active SL to 100; TP2 at 80 is only a checkpoint; TP3 at 72 moves it to 88; virtual TP4 at 64 moves it to 80; a rebound to 80 after TP4 yields `0.5×12 + 0.5×20 = 16` per unit or `16/8 = 2R` before costs.
+- Gross R is `(exit − entry) / |entry − initial SL|` for LONG and `(entry − exit) / |entry − initial SL|` for SHORT; engine v8 adds the 50% sold at TP1 to the remaining position at exit, engine v7 adds its sold 50/30 legs; the denominator never shrinks as active SL moves. One calculation source: `computePnl` in `src/core/trade/follow-trade-model.ts` (the public win-rate SQL mirrors it).
+- The market dialog shows initial SL; the journal tracks active-stop progression and milestones. An open trade badge caps at "TP 3/3"; a closed trade that climbed higher shows "Reached TPn".
+- Breakeven results stay excluded from the public win rate; the all-time metric uses `wins / (wins + losses)`. Breakeven uses a 1e-9-of-entry tolerance so float rounding never reads as profit or loss; in v7 and v8 an entry stop after TP1 stays a profit because 50% is already banked.
 
 ### 6. Wicks, ambiguous candles, and gaps
 
@@ -382,10 +392,10 @@ Before recording a trade, the server checks:
 | Strength / tier | Current technical-category alignment, timeframe confirmation, and benchmark conviction reduction | 71% is no 71% win probability and no proof of a recorded entry. |
 | Market-table success | All-time journal aggregate per symbol: `wins / (wins + losses)`; breakeven excluded | Completed server trades; identical numbers for free and premium. |
 | Journal statistics | Stored simulated trades in dashboard filters/period; outcome uses recorded entry/initial SL/exit | Period and trade population can differ from all-time aggregates. |
-| Dialog backtest / calibration | Walk-forward simulation over available history with the same `scaleOut` exits as the v7 journal; tier/regime calibration needs MIN_CALIBRATION_SAMPLE=30 | Window, population, costs, and reversal execution differ from the live journal. |
+| Dialog backtest / calibration | Walk-forward simulation over available history with the same `runner` exits as the v8 journal; tier/regime calibration needs MIN_CALIBRATION_SAMPLE=30 | Window, population, costs, and reversal execution differ from the live journal. |
 
 - Backtest decides on completed candles with entries at the next open; backtest reversal also executes at the next open, while the production journal uses a corroborated candle close; backtest can close a trade at end of data.
-- Per-side costs are crypto fee 0.04% + slippage 0.06%; otherwise 0.02% + 0.03%; net backtest values never equal gross journal P&L.
+- Per-side costs follow `TRADE_COSTS` (crypto 0.10%, US stocks 0.02%, ID stocks 0.20%, commodities 0.02%, forex 0.01%); net backtest values never equal gross journal P&L.
 - None of the numbers above guarantees the next trade outcome.
 
 ### 9. Refresh intervals and failures

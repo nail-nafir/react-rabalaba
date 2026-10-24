@@ -28,26 +28,6 @@ test.after(async () => {
   }
 });
 
-function makeOutlook(overrides = {}) {
-  return {
-    signal: "long",
-    strength: 50,
-    technicalAlignment: "weak",
-    tier: "C",
-    risk: "medium",
-    trend: "bullish",
-    regime: "trending",
-    higherTimeframeTrend: "sideways",
-    directionScore: 0.5,
-    categoryScores: { trend: 0.5, momentum: 0.3, volatility: 0.1, volume: 0.1 },
-    reasons: { bullish: [], bearish: [], warnings: [] },
-    dataQuality: { candleCount: 130, ready: true, missingVolume: false, volumeReliable: true },
-    indicators: {},
-    analysis: { trend: "", volume: "", momentum: "" },
-    ...overrides,
-  };
-}
-
 test("yahooToBinancePerp maps USD crypto, handles 1000x, rejects non-crypto", async () => {
   const { yahooToBinancePerp } = await loadModule("/src/services/api/binance.ts");
   assert.equal(yahooToBinancePerp("BTC-USD"), "BTCUSDT");
@@ -90,39 +70,3 @@ test("derivePositioning: extreme positive funding is CONTRARIAN bearish", async 
   assert.match(sm.label, /Crowded longs/);
 });
 
-test("applySmartMoney boosts agreement, dampens opposition, immutably", async () => {
-  const { applySmartMoney } = await loadModule(
-    "/src/core/engine/smart-money.ts",
-  );
-  const outlook = makeOutlook({ signal: "long", directionScore: 0.5, strength: 50 });
-  const supportive = { positioningScore: 0.8, label: "New longs", openInterest: 0, openInterestDelta: 0, fundingRate: 0 };
-  const opposing = { positioningScore: -0.8, label: "Crowded longs", openInterest: 0, openInterestDelta: 0, fundingRate: 0 };
-
-  const up = applySmartMoney(outlook, supportive);
-  const down = applySmartMoney(outlook, opposing);
-
-  assert.ok(up.strength > 50, "agreement boosts conviction");
-  assert.ok(down.strength < 50, "opposition dampens conviction");
-  assert.ok(up.reasons.warnings.some((w) => w.includes("supports")));
-  assert.ok(down.reasons.warnings.some((w) => w.includes("dampened")));
-  // Bounded to ±15%.
-  assert.ok(up.strength <= Math.round(50 * 1.15));
-  // Original untouched.
-  assert.equal(outlook.strength, 50);
-  assert.equal(outlook.reasons.warnings.length, 0);
-});
-
-test("applySmartMoney leaves neutral signals untouched", async () => {
-  const { applySmartMoney } = await loadModule(
-    "/src/core/engine/smart-money.ts",
-  );
-  const neutral = makeOutlook({ signal: "neutral", directionScore: 0.1, strength: 10 });
-  const out = applySmartMoney(neutral, {
-    positioningScore: 0.9,
-    label: "x",
-    openInterest: 0,
-    openInterestDelta: 0,
-    fundingRate: 0,
-  });
-  assert.equal(out.strength, 10);
-});

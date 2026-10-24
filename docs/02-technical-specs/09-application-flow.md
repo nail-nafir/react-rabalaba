@@ -142,7 +142,7 @@ Dialog aset `?symbol=` (`src/features/trading-plan/components/asset-detail-dialo
 | Statistik dan chart | `src/features/journal/components/journal-dashboard.tsx` | `buildTrackerStats`, `journal-performance.ts`; acuan BTC dan emas via `fetchYahooChart` | RQ `["journal-benchmark", simbol, range, interval]` |
 | Performa aset | `src/features/journal/components/top-performers.tsx` | `computePnl` | Memori |
 | Tabel riwayat | `src/features/follow-trade/components/follow-history-table.tsx` | `deriveFollowProgress`, `tradeOutcomeBucket` | Memori |
-| Dialog trade `?trade=` | `src/features/follow-trade/components/trade-detail-dialog.tsx` | `useJournalTrade(id)` → `select journal_trades where id`; candle via `usePeriodCandles` → `/api/yahoo` dengan `period1`/`period2` | RQ `["journal-trade", id, userId]`, RQ `["period-candles", ...]` (tidak kedaluwarsa) |
+| Dialog trade `?trade=` | `src/features/follow-trade/components/trade-detail-dialog.tsx` | `useJournalTrade(id)` → `select journal_trades where id`; candle via `useMarketData` 60d/1h untuk trade open dan trade closed yang entry-nya dalam 60 hari terakhir (request yang sama dengan Pasar), atau `usePeriodCandles` → `/api/yahoo` dengan `period1`/`period2` untuk trade closed yang lebih tua | RQ `["journal-trade", id, userId]`, RQ `["asset-data", simbol, "60d", "1h"]` atau RQ `["period-candles", ...]` (tidak kedaluwarsa) |
 
 Penulis `journal_trades` hanya cron `auto-journal` (bagian 12). Browser cuma membaca.
 
@@ -419,7 +419,7 @@ Asset dialog `?symbol=` (`src/features/trading-plan/components/asset-detail-dial
 | Stats and charts | `src/features/journal/components/journal-dashboard.tsx` | `buildTrackerStats`, `journal-performance.ts`; BTC and gold benchmarks via `fetchYahooChart` | RQ `["journal-benchmark", symbol, range, interval]` |
 | Asset performance | `src/features/journal/components/top-performers.tsx` | `computePnl` | Memory |
 | History table | `src/features/follow-trade/components/follow-history-table.tsx` | `deriveFollowProgress`, `tradeOutcomeBucket` | Memory |
-| Trade dialog `?trade=` | `src/features/follow-trade/components/trade-detail-dialog.tsx` | `useJournalTrade(id)` → `select journal_trades where id`; candles via `usePeriodCandles` → `/api/yahoo` with `period1`/`period2` | RQ `["journal-trade", id, userId]`, RQ `["period-candles", ...]` (never stale) |
+| Trade dialog `?trade=` | `src/features/follow-trade/components/trade-detail-dialog.tsx` | `useJournalTrade(id)` → `select journal_trades where id`; candles via `useMarketData` 60d/1h for open trades and closed trades whose entry is within the last 60 days (the same request as Market), or `usePeriodCandles` → `/api/yahoo` with `period1`/`period2` for older closed trades | RQ `["journal-trade", id, userId]`, RQ `["asset-data", symbol, "60d", "1h"]` or RQ `["period-candles", ...]` (never stale) |
 
 Only the `auto-journal` cron writes `journal_trades` (section 12). The browser only reads.
 

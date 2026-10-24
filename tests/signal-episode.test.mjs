@@ -84,12 +84,14 @@ test("NBIS/EQPT session-close candidates stay pending with no journal/Discord ev
     ["NBIS", 226.39],
     ["EQPT", 19.55],
   ]) {
+    // 54 days of hours clears the engine-v8 history gate.
+    const count = 1300;
     const closes = Array.from(
-      { length: 130 },
-      (_, i) => price * (0.5 + i / 258),
+      { length: count },
+      (_, i) => price * (0.5 + i / (2 * (count - 1))),
     );
     const timestamps = closes.map(
-      (_, i) => sessionEnd - 1800 - (129 - i) * 3600,
+      (_, i) => sessionEnd - 1800 - (count - 1 - i) * 3600,
     );
     // Yahoo's close-time pseudo bar is not an executable next-session candle.
     timestamps.push(sessionEnd);
@@ -264,11 +266,13 @@ test("journal, terminal, and Discord share one snapshot; exit blocks repeats unt
     decisionCandleClosedAt: NOW + HOUR,
     executionCandleOpenAt: NOW + HOUR,
     timestamps: [NOW / 1000],
+    // The runner climbs to TP3 (stop → TP1 at 100) and the finished bar
+    // closes back below it, so the trade exits at TP1 in the same bar.
     quoteIndicators: {
       open: [50],
       high: [300],
       low: [40],
-      close: [290],
+      close: [95],
       volume: [1000],
     },
   });
@@ -276,8 +280,8 @@ test("journal, terminal, and Discord share one snapshot; exit blocks repeats unt
     now: NOW + HOUR,
     signalStates: emitted.signalStateUpdates,
   });
-  assert.equal(closed.closures[0].exit_reason, "final_take_profit");
-  assert.equal(closed.closures[0].close_price, 300);
+  assert.equal(closed.closures[0].exit_reason, "progressive_stop");
+  assert.equal(closed.closures[0].close_price, 100);
   assert.equal(closed.inserts.length, 0);
   assert.equal(
     episode.applySignalEpisode(asset, closed.signalStateUpdates[0])
@@ -370,10 +374,11 @@ test("reversal publishes the new short only with its new recorded snapshot", () 
   );
 });
 
-test("the documented 50/100/200/300 example uses progressive stops without changing the original SL", () => {
-  const trade = mapper.rowToFollowedTrade(
-    asRow(journal.runAutoJournal([rawAsset()], [], { now: NOW }).inserts[0]),
-  );
+test("the documented 50/100/200/300 example uses progressive stops without changing the original SL (engine-v7)", () => {
+  const trade = mapper.rowToFollowedTrade({
+    ...asRow(journal.runAutoJournal([rawAsset()], [], { now: NOW }).inserts[0]),
+    engine_version: "engine-v7",
+  });
   const candle = (open, high, low, close, timestamp) => ({
     open,
     high,
@@ -400,6 +405,41 @@ test("the documented 50/100/200/300 example uses progressive stops without chang
     const result = tracker.evaluateFollow(trade, candles.at(-1).close, candles);
     assert.equal(result.closePrice, price);
     assert.equal(result.exitReason, reason);
+    assert.equal(trade.stopLoss, 20);
+  }
+});
+
+test("the documented 50/100/200/300 example as an engine-v8 runner", () => {
+  const trade = mapper.rowToFollowedTrade(
+    asRow(journal.runAutoJournal([rawAsset()], [], { now: NOW }).inserts[0]),
+  );
+  assert.equal(trade.engineVersion, "engine-v8");
+  const candle = (open, high, low, close, timestamp) => ({
+    open,
+    high,
+    low,
+    close,
+    timestamp,
+    isClosed: true,
+  });
+  const tp1 = candle(50, 100, 40, 90, NOW);
+  const tp2 = candle(90, 200, 70, 180, NOW + HOUR);
+  const tp3 = candle(180, 300, 150, 290, NOW + 2 * HOUR);
+  // TP2 is a checkpoint: the stop stays at entry, so a dip to 95 holds.
+  const held = tracker.evaluateFollow(trade, 110, [tp1, tp2, candle(180, 190, 95, 110, NOW + 2 * HOUR)]);
+  assert.equal(held.closed, false);
+  assert.equal(held.highestTpReached, 2);
+  for (const [candles, price, reason, reached] of [
+    [[tp1, candle(90, 95, 45, 60, NOW + HOUR)], 50, "breakeven_stop", 1],
+    // TP3 raises the stop to TP1 (100); there is no final exit at TP3.
+    [[tp1, tp2, tp3, candle(290, 295, 95, 110, NOW + 3 * HOUR)], 100, "progressive_stop", 3],
+    // 500 is the virtual TP5 (+100 steps), so the stop trails at TP3 (300).
+    [[tp1, tp2, tp3, candle(290, 500, 280, 480, NOW + 3 * HOUR), candle(480, 490, 280, 300, NOW + 4 * HOUR)], 300, "progressive_stop", 5],
+  ]) {
+    const result = tracker.evaluateFollow(trade, candles.at(-1).close, candles);
+    assert.equal(result.closePrice, price);
+    assert.equal(result.exitReason, reason);
+    assert.equal(result.highestTpReached, reached);
     assert.equal(trade.stopLoss, 20);
   }
 });

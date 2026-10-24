@@ -23,9 +23,9 @@ export function aggregate(trades, { gross = false, costMultiplier = 1 } = {}) {
   };
 }
 
+/** Expectancy-first: a lower win rate is fine when net R, PF and DD improve. */
 export function passesMetrics(candidate, baseline) {
   return baseline.trades > 0 && candidate.trades > 0 &&
-    candidate.winRate >= baseline.winRate + 2 &&
     candidate.expectancy >= baseline.expectancy + 0.05 &&
     candidate.profitFactor >= Math.max(1.1, baseline.profitFactor) &&
     candidate.maxDrawdownR <= baseline.maxDrawdownR + 1e-10 &&
@@ -86,7 +86,7 @@ export function compare(candidate, baseline, start, end, classes) {
     const costs = [1, 2].map((costMultiplier) => {
       const cm = aggregate(c, { costMultiplier }), bm = aggregate(b, { costMultiplier });
       return { costMultiplier, candidate: cm, baseline: bm,
-        nonDegrading: cm.trades >= bm.trades * 0.5 && cm.winRate >= bm.winRate && cm.expectancy >= bm.expectancy &&
+        nonDegrading: cm.trades >= bm.trades * 0.5 && cm.expectancy >= bm.expectancy &&
           cm.profitFactor >= bm.profitFactor && cm.maxDrawdownR <= bm.maxDrawdownR + 1e-10 };
     });
     return [assetType, { sufficient: b.length >= 20 && c.length >= 10, costs }];
@@ -96,7 +96,7 @@ export function compare(candidate, baseline, start, end, classes) {
   const pointPass = passesMetrics(normal.candidate, normal.baseline) && passesMetrics(stressed.candidate, stressed.baseline) &&
     Object.values(byClass).every((c) => c.costs.every((cost) => cost.nonDegrading));
   const sufficient = uncertainty.sufficient && Object.values(byClass).every((c) => c.sufficient);
-  const supported = [uncertainty, stressUncertainty].every((u) => u.winRateDelta95?.[0] > 0 && u.expectancyDelta95?.[0] > 0);
+  const supported = [uncertainty, stressUncertainty].every((u) => u.expectancyDelta95?.[0] > 0);
   return { status: !sufficient ? "unproven" : !pointPass ? "failed" : supported ? "passed" : "unproven", normal, stressed, byClass, uncertainty, stressUncertainty };
 }
 

@@ -1,8 +1,8 @@
 # TSD 06 — Engine Internals / Engine Internals
 
 > Status: Kanonis
-> Terverifikasi: 2026-09-16
-> Tanggal: 2026-09-16
+> Terverifikasi: 2026-10-19
+> Tanggal: 2026-10-19
 > Cakupan: Sinyal, indikator, konteks, plan, automation core
 
 [Bahasa Indonesia](#bagian-id) · [English](#english-part)
@@ -48,6 +48,8 @@ flowchart LR
 - HTF konfirmasi boost bila selaras dan downgrade bila konflik.
 - Counter-trend guard memaksa netral kecuali override 0.6.
 - Gate tren MTF (v7) memaksa netral bila close di sisi salah EMA200 sinyal, EMA200 HTF, atau EMA50 harian; anchor dari `candles › deriveTrendAnchors`.
+- Gate riwayat (v8) menahan sinyal tanpa EMA50 harian selesai; gate biaya (v8) menahan sinyal bila `2 × TRADE_COSTS × close / risiko > MAX_COST_TO_RISK` (0,1), risiko dari `computeTradingPlan` pada close.
+- Setiap penahanan mengisi `Outlook.suppressedReason`; key tidak ada saat sinyal tidak ditahan agar outlook tetap data serializable.
 
 ### Konteks Dan Enrichment
 - Tiga konteks melakukan de-rate top-down tanpa flip atau hide.
@@ -65,18 +67,17 @@ flowchart LR
 - Smart-money membaca OI, funding 0.0005, dan rasio 2.0.
 - Akumulasi memakai 15 candle daily dengan gate volume 30 persen.
 - Relative strength memakai band 1.0 persen dan skala 5.0 persen.
-- Fundamentals memakai blackout 5 hari dan derate 0.85.
 
 ### Backtest Dan Kalibrasi
 - Backtest single posisi, entry open bar berikut, tanpa lookahead.
-- Mode default progresif dengan TP1 ke entry dan TP2 ke TP1; dialog memakai scaleOut 50/30/20 dengan ratchet yang sama (v7).
-- Biaya crypto 0.0004 plus slippage 0.0006 per sisi.
+- Mode default progresif dengan TP1 ke entry dan TP2 ke TP1; scaleOut mereplikasi v7 (50/30/20); dialog memakai runner v8 (50% di TP1, stop `runnerStopRung` dua anak tangga di belakang, anak tangga `ladderPrice` tiap 1R setelah TP3, tanpa target akhir).
+- Biaya per sisi `TRADE_COSTS`: kripto 0,10%, saham US 0,02%, saham ID 0,20%, komoditas 0,02%, forex 0,01%.
 - Kalibrasi memakai `MIN_CALIBRATION_SAMPLE=30`; di bawah itu null.
 
 ### Plan Dan Automation Core
 - Stop memakai 1.5x ATR plus fallback struktural swing dan pivot.
 - R:R adaptif clamp 1-4 dengan 3 level TP dan clamp risk per tipe.
-- `runAutoJournal` emit insert plus sync closure via replay candle.
+- `runAutoJournal` emit insert plus sync closure via replay candle; `historyNeeded` menandai trade yang lebih tua dari jendela 60d agar cron memuat riwayat 1 jam sejak entry (`historyBySymbol`); tanpa riwayat itu trade dilewati satu run.
 - `recapWindow` memakai math kalender WIB dengan refMs injeksi.
 
 ### Terkait
@@ -126,6 +127,8 @@ flowchart LR
 - HTF confirmation boosts on align and downgrades on conflict.
 - Counter-trend guard forces neutral except 0.6 override.
 - MTF trend gate (v7) forces neutral when close sits on the wrong side of the signal EMA200, HTF EMA200, or daily EMA50; anchors come from `candles › deriveTrendAnchors`.
+- History gate (v8) holds signals without a completed daily EMA50; cost gate (v8) holds signals when `2 × TRADE_COSTS × close / risk > MAX_COST_TO_RISK` (0.1), with risk from `computeTradingPlan` at the close.
+- Every hold sets `Outlook.suppressedReason`; the key is absent on an unheld signal so the outlook stays serializable data.
 
 ### Contexts And Enrichment
 - Three contexts apply top-down de-rate without flip or hide.
@@ -143,18 +146,17 @@ flowchart LR
 - Smart money reads OI, 0.0005 funding, and 2.0 ratio.
 - Accumulation uses 15 daily candles with 30-percent volume gate.
 - Relative strength uses 1.0-percent band and 5.0-percent scale.
-- Fundamentals use 5-day blackout and 0.85 derate.
 
 ### Backtest And Calibration
 - Backtest uses single position, next-bar open entry, no lookahead.
-- Default progressive mode moves TP1 to entry and TP2 to TP1; the dialog uses scaleOut 50/30/20 with the same ratchet (v7).
-- Crypto cost is 0.0004 plus 0.0006 slippage per side.
+- Default progressive mode moves TP1 to entry and TP2 to TP1; scaleOut replicates v7 (50/30/20); the dialog uses the v8 runner (50% at TP1, `runnerStopRung` two rungs behind, `ladderPrice` rungs every 1R past TP3, no final target).
+- Per-side `TRADE_COSTS`: crypto 0.10%, US stocks 0.02%, ID stocks 0.20%, commodities 0.02%, forex 0.01%.
 - Calibration uses `MIN_CALIBRATION_SAMPLE=30`; below that returns null.
 
 ### Plan And Automation Core
 - Stops use 1.5x ATR plus structural swing and pivot fallback.
 - Adaptive R:R clamps 1-4 with 3 TP levels and per-type risk clamp.
-- `runAutoJournal` emits inserts plus synced closures via candle replay.
+- `runAutoJournal` emits inserts plus synced closures via candle replay; `historyNeeded` flags trades older than the 60d window so the cron loads 1h history since entry (`historyBySymbol`); without it the trade is skipped for that run.
 - `recapWindow` uses WIB calendar math with injected refMs.
 
 ### Related

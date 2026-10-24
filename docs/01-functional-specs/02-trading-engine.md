@@ -1,6 +1,6 @@
 # FSD 02 — Trading Engine / Trading Engine
 
-> Status: Aktif / Active | Terverifikasi / Verified: Ya / Yes | Tanggal / Date: 2026-09-16 | Cakupan / Scope: Pipeline 5-Layer, Regime, Benchmark, Enrichment, Backtest, Kalibrasi
+> Status: Aktif / Active | Terverifikasi / Verified: Ya / Yes | Tanggal / Date: 2026-10-19 | Cakupan / Scope: Pipeline 5-Layer, Regime, Benchmark, Enrichment, Backtest, Kalibrasi
 
 [Bahasa Indonesia](#bagian-id) · [English](#english-part)
 
@@ -26,7 +26,7 @@ Entry memakai `signals.ts › computeSignal` dari SignalInput menjadi Outlook. V
 
 Kategori Momentum memakai RSI plus StochRSI plus divergence. Kategori Volatility memakai Bollinger plus Fib. Kategori Volume memakai OBV plus spike. Layer 5 menggabung 4 kategori via REGIME_WEIGHT_MULTIPLIERS menjadi directionScore.
 
-Strength dihitung via round dari nilai absolut directionScore dikali 100. Strength berarti alignment teknikal, bukan probabilitas menang. Empat kategori mencegah indikator berkorelasi dihitung dobel. HTF confirmation memberi boost atau downgrade. Counter-trend guard, gate tren multi-timeframe engine v7 (LONG hanya bila close ≥ EMA200 candle sinyal, EMA200 timeframe atas, dan EMA50 harian selesai; SHORT kebalikannya; anchor tanpa data cukup dilewati), plus tier A/B/C menutup layer.
+Strength dihitung via round dari nilai absolut directionScore dikali 100. Strength berarti alignment teknikal, bukan probabilitas menang. Empat kategori mencegah indikator berkorelasi dihitung dobel. HTF confirmation memberi boost atau downgrade. Counter-trend guard, gate tren multi-timeframe engine v7 (LONG hanya bila close ≥ EMA200 candle sinyal, EMA200 timeframe atas, dan EMA50 harian selesai; SHORT kebalikannya; anchor EMA200 tanpa data cukup dilewati), gate riwayat engine v8 (tanpa EMA50 harian selesai sinyal ditahan), gate biaya engine v8 (biaya pulang pergi >10% jarak stop ditahan), plus tier A/B/C menutup layer. Setiap penahanan mengisi `suppressedReason` (`countertrend`, `chop`, `history`, `trend`, `cost`) agar dialog menampilkan alasan yang tepat.
 
 ## 🇮🇩 Regime Layer 1
 
@@ -59,25 +59,25 @@ Rantai memakai `enrichment.ts › enrichAsset` bersama screener, dialog, dan cro
 - Relative-strength via `relative-strength.ts › deriveRelativeStrength` dari return r1w dan r1m.
 - Fundamental saham via `fundamentals.ts › applyFundamentals` sebagai konteks display-only.
 
-Honesty gate accumulation: zero-volume di atas 30 persen menjadi null. Helper eksperimen applySmartMoney, applyAccumulation, dan nudge relative tetap tersedia. Jalur kanonis display-only mencegah browser dan cron berbeda keputusan.
+Honesty gate accumulation: zero-volume di atas 30 persen menjadi null. Helper nudge lama (applySmartMoney, applyAccumulation, applyRelativeStrength, applyFundamentals) sudah dihapus karena tidak pernah dipakai produksi. Jalur kanonis display-only mencegah browser dan cron berbeda keputusan.
 
 ## 🇮🇩 Backtest dan Kalibrasi
 
-Backtest memakai `backtest.ts › runBacktest` walk-forward tanpa lookahead. Keputusan candle i dieksekusi di open i+1. Reversal ditutup di open sebelum high/low diproses. Mode default progressive memindah stop ke entry setelah TP1, lalu ke TP1 setelah TP2. Dialog memakai mode scaleOut yang sama dengan jurnal engine v7: 50/30/20 di TP1/TP2/TP3 dengan tangga stop yang sama. Gap melewati stop aktif mengisi di open aktual.
+Backtest memakai `backtest.ts › runBacktest` walk-forward tanpa lookahead. Keputusan candle i dieksekusi di open i+1. Reversal ditutup di open sebelum high/low diproses. Mode default progressive memindah stop ke entry setelah TP1, lalu ke TP1 setelah TP2. Mode scaleOut mereplikasi jurnal engine v7 (50/30/20). Dialog memakai mode runner yang sama dengan jurnal engine v8: 50% di TP1, sisa 50% mengikuti tangga stop terbuka (dua anak tangga di belakang, anak tangga virtual tiap 1R setelah TP3) tanpa target akhir. Gap melewati stop aktif mengisi di open aktual.
 
 - Gross plus net R, fee/slippage, timestamp keputusan/entry/exit tercatat.
-- Mode terminal, secured, dan TP1 tersedia sebagai pembanding riset; scale-out menjadi exit produksi v7.
+- Mode progressive dan scaleOut tersedia sebagai pembanding riset; runner menjadi exit produksi v8.
 - Invariant corrupt future candle tidak mengubah entry masa lalu.
 
 Kalibrasi memakai `calibration.ts › calibrateConfidence` dari metrik ke hit-rate historis per tier plus regime. Return null bila sampel di bawah MIN_CALIBRATION_SAMPLE = 30. Overlay browser tidak boleh mengganti cohort kalibrasi. Basis uji kanonis: 45 file dengan 422 kasus.
 
-Gate riset memakai `gate-compare.mjs` kontrak 60d/1h dengan split 50 persen history, 25 persen validation, 25 persen holdout. Kandidat wajib menaikkan win-rate minimal 2pp tanpa menurunkan expectancy/PF, tanpa memperburuk drawdown, dan mempertahankan minimal 50 persen trade. Production tidak memakai kandidat otomatis.
+Gate riset memakai `gate-compare.mjs` kontrak 60d/1h dengan tiga fold development dan 25 persen holdout. Protokol expectancy-first: kandidat wajib menaikkan expectancy minimal 0,05R dengan PF ≥1,1, tanpa memperburuk drawdown, dan mempertahankan minimal 50 persen trade; win rate tidak wajib naik. Production tidak memakai kandidat otomatis.
 
 ## 🇮🇩 Teks Analisis dan Rencana Trading
 
 Teks memakai `analysis-text.ts › resolveAnalysisText` dengan struct key plus params. Engine tetap pure tanpa dependensi i18n. Dialog me-render narasi bahasa aktif dari key tersebut.
 
-Rencana memakai `trading-plan.ts › computeTradingPlan` dari outlook, harga saat ini, dan tipe aset. Stop memakai ATR 1.5x plus fallback struktural swing/pivot. R:R adaptif dari level struktural lawan di-clamp 1-4. Tiga level TP plus risk clamp per tipe aset: kripto 12 persen, saham 8 persen. ATR nol fallback ke persen harga.
+Rencana memakai `trading-plan.ts › computeTradingPlan` dari outlook, harga saat ini, dan tipe aset. Stop memakai ATR 1.5x plus fallback struktural swing/pivot. R:R adaptif dari level struktural lawan di-clamp 1-4. Tiga level TP plus risk clamp per tipe aset: kripto 12 persen, saham 8 persen. ATR nol fallback ke persen harga. Biaya per sisi `TRADE_COSTS` (kripto 0,10%, saham US 0,02%, saham ID 0,20%, komoditas 0,02%, forex 0,01%) dipakai gate biaya dan semua R net riset.
 
 ## 🇮🇩 Tautan Terkait
 
@@ -110,7 +110,7 @@ Entry uses `signals.ts › computeSignal` from SignalInput to Outlook. Volume ga
 
 Momentum category uses RSI plus StochRSI plus divergence. Volatility category uses Bollinger plus Fib. Volume category uses OBV plus spike. Layer 5 combines 4 categories via REGIME_WEIGHT_MULTIPLIERS into directionScore.
 
-Strength equals round of absolute directionScore times 100. Strength means technical alignment, not win probability. Four categories prevent correlated indicators from double counting. HTF confirmation adds boost or downgrade. Counter-trend guard, the engine v7 multi-timeframe trend gate (LONG only when close ≥ the signal-candle EMA200, higher-timeframe EMA200, and completed daily EMA50; SHORT reversed; anchors without enough data are skipped), plus A/B/C tiers close the layer.
+Strength equals round of absolute directionScore times 100. Strength means technical alignment, not win probability. Four categories prevent correlated indicators from double counting. HTF confirmation adds boost or downgrade. Counter-trend guard, the engine v7 multi-timeframe trend gate (LONG only when close ≥ the signal-candle EMA200, higher-timeframe EMA200, and completed daily EMA50; SHORT reversed; EMA200 anchors without enough data are skipped), the engine v8 history gate (held without a completed daily EMA50), the engine v8 cost gate (held when the round trip costs >10% of the stop distance), plus A/B/C tiers close the layer. Every hold sets `suppressedReason` (`countertrend`, `chop`, `history`, `trend`, `cost`) so the dialog names the right reason.
 
 ## 🇺🇸 Layer 1 Regime
 
@@ -143,25 +143,25 @@ Chain uses `enrichment.ts › enrichAsset` across screener, dialog, plus cron. O
 - Relative-strength via `relative-strength.ts › deriveRelativeStrength` from r1w plus r1m returns.
 - Stock fundamentals via `fundamentals.ts › applyFundamentals` as display-only context.
 
-Accumulation honesty gate: above-30-percent zero-volume becomes null. Experimental helpers applySmartMoney, applyAccumulation, plus relative nudge remain available. Canonical display-only path prevents browser plus cron decision drift.
+Accumulation honesty gate: above-30-percent zero-volume becomes null. The old nudge helpers (applySmartMoney, applyAccumulation, applyRelativeStrength, applyFundamentals) are deleted since production never used them. Canonical display-only path prevents browser plus cron decision drift.
 
 ## 🇺🇸 Backtest and Calibration
 
-Backtest uses `backtest.ts › runBacktest` walk-forward without lookahead. Candle i decisions execute at open i+1. Reversals close at open before high/low handling. Default progressive mode moves stop to entry after TP1, then to TP1 after TP2. The dialog uses the same scaleOut mode as the engine v7 journal: 50/30/20 at TP1/TP2/TP3 on the same stop ladder. Gaps through active stops fill at actual open.
+Backtest uses `backtest.ts › runBacktest` walk-forward without lookahead. Candle i decisions execute at open i+1. Reversals close at open before high/low handling. Default progressive mode moves stop to entry after TP1, then to TP1 after TP2. scaleOut mode replicates the engine v7 journal (50/30/20). The dialog uses the same runner mode as the engine v8 journal: 50% at TP1, the other 50% rides an open stop ladder (two rungs behind, virtual rungs every 1R past TP3) with no final target. Gaps through active stops fill at actual open.
 
 - Gross plus net R, fee/slippage, decision/entry/exit timestamps recorded.
-- Terminal, secured, plus TP1 modes serve as research comparisons; scale-out is the v7 production exit.
+- Progressive and scaleOut modes serve as research comparisons; runner is the v8 production exit.
 - Corrupt-future-candle invariant preserves past entries.
 
 Calibration uses `calibration.ts › calibrateConfidence` from metrics to historical hit-rate per tier plus regime. Returns null when sample falls below MIN_CALIBRATION_SAMPLE = 30. Browser overlays never replace calibration cohorts. Canonical test basis: 45 files with 422 cases.
 
-Research gate uses `gate-compare.mjs` with 60d/1h contract split 50 percent history, 25 percent validation, 25 percent holdout. Candidates must lift win-rate at least 2pp without lowering expectancy/PF, without worsening drawdown, plus retain at least 50 percent of trades. Production never adopts candidates automatically.
+Research gate uses `gate-compare.mjs` with the 60d/1h contract, three development folds and a 25 percent holdout. Expectancy-first protocol: candidates must lift expectancy at least 0.05R with PF ≥1.1, without worsening drawdown, while retaining at least 50 percent of trades; win rate need not rise. Production never adopts candidates automatically.
 
 ## 🇺🇸 Analysis Text and Trade Plan
 
 Text uses `analysis-text.ts › resolveAnalysisText` with key plus params struct. Engine stays pure without i18n dependency. Dialog renders active-locale narrative from those keys.
 
-Plan uses `trading-plan.ts › computeTradingPlan` from outlook, current price, plus asset type. Stop uses 1.5x ATR plus structural swing/pivot fallback. Adaptive R:R from opposing structural level clamped 1-4. Three TP levels plus per-type risk clamp: crypto 12 percent, stocks 8 percent. Zero ATR falls back to price percent.
+Plan uses `trading-plan.ts › computeTradingPlan` from outlook, current price, plus asset type. Stop uses 1.5x ATR plus structural swing/pivot fallback. Adaptive R:R from opposing structural level clamped 1-4. Three TP levels plus per-type risk clamp: crypto 12 percent, stocks 8 percent. Zero ATR falls back to price percent. Per-side `TRADE_COSTS` (crypto 0.10%, US stocks 0.02%, ID stocks 0.20%, commodities 0.02%, forex 0.01%) drive the cost gate and every net research R.
 
 ## 🇺🇸 Related Links
 

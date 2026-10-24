@@ -128,19 +128,3 @@ export function entryDiagnostics(outlook: Outlook, plan: TradingPlan) {
     initialRisk: risk,
   };
 }
-
-export type EntryExperiment = "setup-room" | "extension" | "flow-filter";
-
-export function passesEntryExperiment(
-  experiment: EntryExperiment,
-  outlook: Outlook,
-  plan: TradingPlan,
-  flow?: ResearchFlow | null,
-): boolean {
-  const { structureRoomR, extensionAtr } = entryDiagnostics(outlook, plan);
-  if (experiment === "setup-room") return structureRoomR == null || structureRoomR >= 1;
-  if (experiment === "extension") return extensionAtr == null || extensionAtr <= 2;
-  if (!flow) return true;
-  const direction = outlook.signal === "long" ? 1 : -1;
-  return direction * flow.score > -(flow.source === "equity-ohlcv" ? 0.25 : 0.4);
-}

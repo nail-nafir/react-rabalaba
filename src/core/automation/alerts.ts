@@ -13,6 +13,7 @@ import type {
 } from "./auto-journal-core";
 import type { ExitReason } from "@/constants/taxonomy/status";
 import { SCALE_OUT_FRACTIONS } from "@/constants/signals";
+import { ladderPrice } from "@/core/trade/follow-trade-model";
 
 export interface JournalAlert {
   kind:
@@ -31,6 +32,10 @@ export interface JournalAlert {
   takeProfits?: number[];
   /** Initial stop for a new signal; the raised stop for a checkpoint. */
   stopLoss?: number;
+  /** Checkpoint only: ladder rung the stop sits on (0 = entry). */
+  stopRung?: number;
+  /** Checkpoint only: false when the milestone left the stop in place. */
+  stopMoved?: boolean;
   /** Close price for an outcome (TP/SL/reversal). */
   price?: number | null;
   /** Highest TP milestone touched before the outcome (or reached now, for a
@@ -88,6 +93,8 @@ export function buildAutoJournalAlerts(
       entry: p.entry_price,
       takeProfits: p.take_profits,
       stopLoss: p.stop_loss,
+      stopRung: p.stop_rung,
+      stopMoved: p.stop_moved,
       tpLevel: p.highest_tp_reached,
       fromTpLevel: p.from_tp_reached,
       partialLegs: p.partial_legs,
@@ -246,10 +253,12 @@ function renderSignal(a: JournalAlert): string {
   return lines.join("\n");
 }
 
-/** A still-open trade crossed a TP: the legs banked now and the raised stop. */
+/** A still-open trade crossed a TP: the legs banked now and the active stop.
+ *  An engine-v8 runner keeps climbing past TP3, so TP4+ price off the ladder. */
 function renderCheckpoint(alert: JournalAlert): string {
   const level = alert.tpLevel ?? 0;
-  const tp = alert.takeProfits?.[level - 1];
+  const tpPrice = ladderPrice(alert.takeProfits ?? [], level);
+  const tp = Number.isFinite(tpPrice) ? tpPrice : undefined;
   const pnl =
     alert.entry != null && tp != null
       ? pctFrom(alert.entry, tp, alert.signal !== "short")
@@ -260,8 +269,10 @@ function renderCheckpoint(alert: JournalAlert): string {
   ];
   const partial = partialLabel(alert.partialLegs, alert.fromTpLevel);
   if (partial) lines.push(`↳ PARTIAL: \`${partial}\``);
-  const rung = level === 1 ? "ENTRY" : `TP${level - 1}`;
-  lines.push(`↳ SL BARU:${atPrice(alert.stopLoss)} \`(${rung})\``);
+  const stopRung = alert.stopRung ?? level - 1;
+  const rung = stopRung > 0 ? `TP${stopRung}` : "ENTRY";
+  const label = alert.stopMoved === false ? "SL" : "SL BARU";
+  lines.push(`↳ ${label}:${atPrice(alert.stopLoss)} \`(${rung})\``);
   return lines.join("\n");
 }
 

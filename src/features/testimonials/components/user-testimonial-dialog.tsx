@@ -212,7 +212,7 @@ function UserTestimonialDialogContent({
 
   return (
     <DialogContent
-      className="sm:max-w-2xl max-h-[85vh] overflow-y-auto border border-border text-foreground"
+      className="sm:w-[calc(100%-2rem)] sm:max-w-4xl max-h-[85vh] overflow-y-auto border border-border text-foreground"
       showCloseButton={!isBusy}
     >
       <DialogHeader>

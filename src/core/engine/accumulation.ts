@@ -1,9 +1,7 @@
 import type { Accumulation, AssetType } from "@/types/asset";
-import type { Outlook } from "@/types/engine";
 import type { NormalizedYahooCandle } from "@/core/market/candles";
 import { ACCUMULATION } from "@/constants/signals";
 import { calculateADDelta, calculateCMF, calculateMFI } from "./indicators";
-import { alignmentFor, tierFor } from "./benchmark-derate";
 
 /** Label that means "no directional flow read" — used to keep UI color in
  *  sync (mirrors NEUTRAL_POSITIONING_LABEL in smart-money.ts). */
@@ -42,10 +40,10 @@ export function supportsAccumulation(assetType: AssetType): boolean {
  *  - spikeBias: which way price moved on unusual-volume days (z ≥ 2) — big
  *    prints have a direction.
  *
- * The composite score in [-1..1] nudges conviction modestly via
- * applyAccumulation (±MAX_CONVICTION_ADJ); it never flips a technical signal.
- * Returns null when there's not enough daily history or volume is too patchy
- * to trust (honesty over coverage). All functions pure.
+ * The composite score in [-1..1] is display-only evidence (and a research
+ * input); it never changes the executable signal. Returns null when there's
+ * not enough daily history or volume is too patchy to trust (honesty over
+ * coverage). All functions pure.
  */
 export function deriveAccumulation(
   dailyCandles: NormalizedYahooCandle[],
@@ -142,47 +140,4 @@ function labelFor(score: number): string {
 function clampUnit(value: number): number {
   if (!Number.isFinite(value)) return 0;
   return Math.max(-1, Math.min(1, value));
-}
-
-/**
- * Nudge a signal's conviction by how much the accumulation flow agrees with
- * its direction (bounded to ±MAX_CONVICTION_ADJ). Flow that supports the
- * trade boosts it; flow that opposes it dampens it and adds a note. Never
- * flips the signal. Returns a NEW outlook (mirrors applySmartMoney).
- */
-export function applyAccumulation(
-  outlook: Outlook,
-  acc: Accumulation,
-): Outlook {
-  if (outlook.signal === "neutral") return outlook;
-
-  const dir = outlook.signal === "long" ? 1 : -1;
-  // agreement ∈ [-1..1]: + when the flow supports the signal, − when against.
-  const agreement =
-    Math.sign(acc.score) === dir ? Math.abs(acc.score) : -Math.abs(acc.score);
-  if (agreement === 0) return outlook;
-
-  const factor = 1 + agreement * ACCUMULATION.MAX_CONVICTION_ADJ;
-  const directionScore = clampUnit(outlook.directionScore * factor);
-  const strength = Math.max(
-    0,
-    Math.min(100, Math.round(outlook.strength * factor)),
-  );
-
-  const note =
-    agreement > 0
-      ? `Accumulation flow: ${acc.label} supports this ${outlook.signal.toUpperCase()} — conviction nudged up.`
-      : `Accumulation flow: ${acc.label} opposes this ${outlook.signal.toUpperCase()} — conviction dampened.`;
-
-  return {
-    ...outlook,
-    directionScore,
-    strength,
-    tier: tierFor(strength),
-    technicalAlignment: alignmentFor(strength),
-    reasons: {
-      ...outlook.reasons,
-      warnings: [...outlook.reasons.warnings, note],
-    },
-  };
 }

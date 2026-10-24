@@ -16,11 +16,11 @@ self.onmessage = ({ data }: MessageEvent<BacktestRequest>) => {
   try {
     const { candles, assetType, timeframe } = data;
     self.postMessage({
-      // Same exit model as the live journal (engine-v7 scale-out).
+      // Same exit model as the live journal (engine-v8 runner).
       metrics: runBacktest(candles, {
         assetType,
         timeframe,
-        exitMode: "scaleOut",
+        exitMode: "runner",
       }).metrics,
     } satisfies BacktestResponse);
   } catch (error) {

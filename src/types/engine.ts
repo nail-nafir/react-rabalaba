@@ -40,6 +40,14 @@ export interface SignalReasons {
   warnings: string[];
 }
 
+/** Which no-trade gate held a directional lean back to NEUTRAL. */
+export type SuppressedReason =
+  | "countertrend"
+  | "chop"
+  | "history"
+  | "trend"
+  | "cost";
+
 export interface SignalDataQuality {
   candleCount: number;
   ready: boolean;
@@ -53,6 +61,8 @@ export interface Outlook {
   technicalAlignment: "strong" | "moderate" | "weak";
   tier: SignalTier;
   suppressed: boolean;
+  /** Set whenever `suppressed` is true. */
+  suppressedReason?: SuppressedReason;
   risk: RiskLevel;
   trend: TrendDirection;
   regime: MarketRegime;
