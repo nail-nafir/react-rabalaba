@@ -55,7 +55,7 @@ const MIN_CANDLES = 120;
 /** Hard ceiling on ACTIVE auto rows — bounds the auto-journal fetch load no
  *  matter what the feeds do (each active row = one Yahoo fetch per 30min). */
 const MAX_AUTO_ACTIVE = Number(Deno.env.get("DISCOVERY_MAX_AUTO_ACTIVE") ?? 60);
-/** CoinGecko price vs resolved Yahoo chart price may differ this much before
+/** Binance price vs resolved Yahoo chart price may differ this much before
  *  we call it a wrong-coin resolution and skip (belt-and-braces after the
  *  search name match). */
 const PRICE_DIVERGENCE_MAX = 0.3;

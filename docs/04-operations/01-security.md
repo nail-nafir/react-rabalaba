@@ -39,7 +39,7 @@ Sepuluh baris di bawah memetakan aset, ancaman, dan pertahanan. Tabel memakai 3 
 | `rabalaba_cron_secret` | Header privat pg_cron ke Edge Function | Vault plus env `CRON_SECRET` |
 | Kode akses dan undangan | Baris DB, RPC-only | DB, di luar git |
 | `DISCORD_WEBHOOK_URL` | Alert cron per function | Env function di dashboard |
-| `COINGECKO_DEMO_API_KEY` | Proxy CoinGecko | Env Cloudflare Pages di dashboard |
+| `COINGLASS_API_KEY` | ETF flow kripto (opsional, plan berbayar CoinGlass) | Secret Cloudflare Pages di dashboard, tidak pernah ke browser |
 
 Aturan baku: materi pembawa rahasia keluar dari git. `.env.example` hanya mencantumkan `VITE_SUPABASE_URL` plus `VITE_SUPABASE_PUBLISHABLE_KEY` (nama tanpa nilai). `.env` gitignored.
 
@@ -126,7 +126,7 @@ Ten rows below map assets, threats, plus defenses. Tables use 3 columns for comf
 | `rabalaba_cron_secret` | Private pg_cron header to Edge Function | Vault plus `CRON_SECRET` env |
 | Access plus invitation codes | DB rows, RPC-only | DB, outside git |
 | `DISCORD_WEBHOOK_URL` | Per-function cron alerts | Function env in dashboard |
-| `COINGECKO_DEMO_API_KEY` | CoinGecko proxy | Cloudflare Pages env in dashboard |
+| `COINGLASS_API_KEY` | Crypto ETF flow (optional, paid CoinGlass plan) | Cloudflare Pages secret in dashboard, never sent to the browser |
 
 Fixed rule: secret-bearing material stays out of git. `.env.example` lists `VITE_SUPABASE_URL` plus `VITE_SUPABASE_PUBLISHABLE_KEY` only (names without values). `.env` remains gitignored.
 

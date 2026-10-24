@@ -4,7 +4,6 @@ import type { SignalTier } from "./tier";
 import type { RiskLevel } from "./risk";
 import type { MarketRegime } from "./regime";
 import type { TrendDirection } from "./trend";
-import type { FollowStatus } from "./status";
 import type { IndicatorStatus } from "./indicator";
 
 /**
@@ -40,17 +39,6 @@ export const REGIME_COLORS: Record<MarketRegime, BadgeColor> = {
   ranging: BADGE.warning,
   high_volatility: BADGE.negative,
   low_volatility: BADGE.positive,
-};
-
-/** Status badge colors. `open` = Running (amber); TP reuse long/green, SL reuses
- *  short/red, reversed = neutral — all from the single SIGNAL_COLORS source. */
-export const STATUS_COLORS: Record<FollowStatus, BadgeColor> = {
-  open: BADGE.warning,
-  tp1: SIGNAL_COLORS.long,
-  tp2: SIGNAL_COLORS.long,
-  tp3: SIGNAL_COLORS.long,
-  sl: SIGNAL_COLORS.short,
-  reversed: SIGNAL_COLORS.neutral,
 };
 
 /** Trend label key + text color from the shared palette. */

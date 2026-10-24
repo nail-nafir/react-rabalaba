@@ -47,16 +47,6 @@ export const PNL_FILTERS = [
 ] as const;
 export type PnlFilter = (typeof PNL_FILTERS)[number];
 
-/** i18n keys (journal.status_*) for the outcome label. */
-export const STATUS_LABEL_KEYS: Record<FollowStatus, string> = {
-  open: "journal.status_open",
-  tp1: "journal.status_tp1",
-  tp2: "journal.status_tp2",
-  tp3: "journal.status_tp3",
-  sl: "journal.status_sl",
-  reversed: "journal.status_reversed",
-};
-
 /** i18n keys (journal.lifecycle_*). */
 export const LIFECYCLE_LABEL_KEYS: Record<LifecycleStatus, string> = {
   open: "journal.lifecycle_open",

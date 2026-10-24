@@ -22,6 +22,7 @@ import { createClient } from "@supabase/supabase-js";
 import { authorizeCronRequest } from "../_shared/cron-auth.ts";
 import {
   adaptYahooChart,
+  collectPaginatedRows,
   computePnl,
   formatDailySummaryForDiscord,
   recapWindow,
@@ -315,21 +316,32 @@ Deno.serve(async (req: Request) => {
   for (const item of due) {
     const startIso = new Date(item.startMs).toISOString();
     const endIso = new Date(item.endMs).toISOString();
-    const { data: closedRows } = await db
-      .from("journal_trades")
-      .select(cols)
-      .neq("status", "open")
-      .gte("closed_at", startIso)
-      .lt("closed_at", endIso);
-    const { data: emittedRows } = await db
-      .from("journal_trades")
-      .select(cols)
-      .gte("opened_at", startIso)
-      .lt("opened_at", endIso);
-    const closedT = (closedRows ?? []) as TradeRow[];
-    const emittedT = (emittedRows ?? []) as TradeRow[];
+    const rowsBetween = (column: "closed_at" | "opened_at") =>
+      collectPaginatedRows<TradeRow>(async (from: number, to: number) => {
+        let query = db.from("journal_trades").select(cols);
+        if (column === "closed_at") query = query.neq("status", "open");
+        const { data, error } = await query
+          .gte(column, startIso)
+          .lt(column, endIso)
+          .order("id")
+          .range(from, to);
+        if (error) throw error;
+        return (data ?? []) as TradeRow[];
+      });
+    let closedT: TradeRow[] = [];
+    let emittedT: TradeRow[] = [];
+    let readError: string | undefined;
+    try {
+      [closedT, emittedT] = await Promise.all([
+        rowsBetween("closed_at"),
+        rowsBetween("opened_at"),
+      ]);
+    } catch (error) {
+      // Never post a recap from a failed or partial read; the release below retries it.
+      readError = error instanceof Error ? error.message : String(error);
+    }
 
-    const summary = formatDailySummaryForDiscord({
+    const summary = readError ? null : formatDailySummaryForDiscord({
       dateLabel: recapLabel(item.kind, reportRefMs, item.startMs, item.endMs),
       closed: closedT.map((r) => ({
         symbol: r.symbol,
@@ -354,7 +366,7 @@ Deno.serve(async (req: Request) => {
     });
 
     // Empty period → nothing to POST (the claim already marked it done).
-    const sent = summary == null ? true : await sendDiscord(summary);
+    const sent = !readError && (summary == null || (await sendDiscord(summary)));
     const stampCol = KIND_COLUMNS[item.kind].stamp;
     if (force) {
       // The force path skips the claim above (admin "send now"), so stamp on
@@ -378,6 +390,7 @@ Deno.serve(async (req: Request) => {
     results.push({
       kind: item.kind,
       sent,
+      error: readError,
       empty: summary == null,
       closed: closedT.length,
       emitted: emittedT.length,

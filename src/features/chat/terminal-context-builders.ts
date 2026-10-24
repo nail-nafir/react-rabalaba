@@ -1,6 +1,7 @@
 import type { BacktestMetrics } from "@/core/engine/backtest";
 import type { NormalizedYahooCandle } from "@/core/market/candles";
 import type { TerminalAsset } from "@/core/automation/signal-episode";
+import type { MacroContext } from "@/services/queries/use-macro-context";
 import type {
   FollowProgress,
   FollowedTrade,
@@ -30,6 +31,7 @@ export function buildAssetResearchContext({
   candles,
   backtest,
   marketContext,
+  macro,
 }: {
   asset: TerminalAsset;
   signalStatus?: TerminalAsset["signalStatus"];
@@ -40,6 +42,8 @@ export function buildAssetResearchContext({
     idx: IdxContext | null;
     us: UsContext | null;
   };
+  /** Display-only macro agenda, seasonality and flow references. */
+  macro?: Omit<MacroContext, "now">;
 }): TerminalResearchContext {
   return {
     kind: "asset",
@@ -59,7 +63,10 @@ export function buildAssetResearchContext({
       accumulation: asset.accumulation,
       relativeStrength: asset.relativeStrength,
       fundamentals: asset.fundamentals,
-      speculativeRisk: asset.speculativeRisk,
+      macro: macro && {
+        nextEvent: macro.nextEvent, eventSoon: macro.eventSoon, seasonality: macro.seasonality,
+        etfFlow: macro.etfFlow, halving: macro.halving, msciReview: macro.msciReview,
+      },
     },
     marketContext,
     backtest: backtest ?? null,
@@ -126,7 +133,6 @@ export function buildTradeResearchContext({
       accumulation: asset?.accumulation,
       relativeStrength: asset?.relativeStrength,
       fundamentals: asset?.fundamentals,
-      speculativeRisk: asset?.speculativeRisk,
     },
     marketContext: { crypto: null, idx: null, us: null },
     backtest: null,

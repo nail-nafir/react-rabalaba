@@ -1,6 +1,6 @@
 import { z } from "zod";
 import {
-  CALENDAR_MAX_AGE_MS, CALENDAR_SOURCES, calendarDate, calendarTime, mergeCalendarEvents,
+  CALENDAR_MAX_AGE_MS, CALENDAR_SOURCES, REMOTE_CALENDAR_SOURCES, calendarDate, calendarTime, mergeCalendarEvents, msciCalendarEvents,
 } from "@/features/economic-calendar/model/calendar";
 import type { CalendarData, CalendarSource, CalendarSourceState } from "@/types/calendar";
 
@@ -19,7 +19,7 @@ const calendarResponse = z.object({
 
 /** Each source fails independently; an unavailable source is never an empty success. */
 export async function fetchEconomicCalendar(month = calendarDate(Date.now()).slice(0, 7)): Promise<CalendarData> {
-  const sources = Object.keys(CALENDAR_SOURCES) as CalendarSource[];
+  const sources: CalendarSource[] = [...REMOTE_CALENDAR_SOURCES];
   const results = await Promise.allSettled(sources.map(async (source) => {
     const response = await fetch(`/api/calendar/${source}?month=${month}`, { signal: AbortSignal.timeout(12_000) });
     if (!response.ok) throw new Error(`${source} returned ${response.status}`);
@@ -36,7 +36,11 @@ export async function fetchEconomicCalendar(month = calendarDate(Date.now()).sli
     return { events: data.events, state };
   }));
   return {
-    events: mergeCalendarEvents(results.flatMap((result) => result.status === "fulfilled" ? result.value.events : [])),
+    // Static MSCI dates ride along only with a live source, so a failed calendar never looks like a quiet month.
+    events: mergeCalendarEvents([
+      ...results.flatMap((result) => result.status === "fulfilled" ? result.value.events : []),
+      ...(results.some((result) => result.status === "fulfilled") ? msciCalendarEvents(month) : []),
+    ]),
     sources: results.map((result, index) => result.status === "fulfilled" ? result.value.state : {
       source: sources[index], status: "unavailable", stale: false, checkedAt: null,
     }),

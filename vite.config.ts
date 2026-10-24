@@ -7,6 +7,7 @@ import tailwindcss from "@tailwindcss/vite";
 const DEV_FUNCTIONS: [RegExp, string][] = [
   [/^\/api\/yahoo\//, "/functions/api/yahoo/[[path]].ts"],
   [/^\/api\/calendar\/(?<source>[^/]+)$/, "/functions/api/calendar/[source].ts"],
+  [/^\/api\/etf-flows$/, "/functions/api/etf-flows.ts"],
 ];
 // Node has no Workers edge cache: a cache that never hits sends every dev request upstream.
 const NO_EDGE_CACHE = {
@@ -28,6 +29,7 @@ function pagesFunctionsDevPlugin(): Plugin {
           const response: Response = await onRequest({
             request: new Request(url, { method: req.method }),
             params: route[0].exec(url.pathname)?.groups ?? {},
+            env: process.env,
             waitUntil() {},
           });
           res.writeHead(response.status, Object.fromEntries(response.headers));

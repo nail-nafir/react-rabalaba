@@ -56,7 +56,6 @@ flowchart LR
 - `.env.example` hanya berisi URL plus publishable key.
 - Vault menyimpan URL fungsi plus cron secret.
 - Runtime edge memakai service-role plus webhook Discord.
-- Proxy memakai demo key CoinGecko opsional via dashboard.
 
 ### Update Flow
 | Ubah | Langkah |
@@ -121,7 +120,6 @@ flowchart LR
 - `.env.example` only contains URL plus publishable key.
 - Vault stores function URLs plus cron secret.
 - Edge runtime uses service-role plus Discord webhook.
-- Proxy uses optional CoinGecko demo key via dashboard.
 
 ### Update Flow
 | Change | Steps |

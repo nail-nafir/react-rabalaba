@@ -34,8 +34,8 @@ select count(*), active, source from public.journal_assets group by active, sour
 ```bash
 # SPA alive?
 curl -sI https://rabalaba.pages.dev | grep -iE "HTTP|cf-cache-status"
-# Proxy CoinGecko (cron path) cache header
-curl -sI "https://rabalaba.pages.dev/api/coingecko/api/v3/global" | grep -iE "x-rabalaba"
+# Proxy Binance (cron path) cache header
+curl -sI "https://rabalaba.pages.dev/api/binance/fapi/v1/ticker/24hr" | grep -iE "x-rabalaba"
 ```
 
 ### Playbook insiden
@@ -52,14 +52,14 @@ curl -sI "https://rabalaba.pages.dev/api/coingecko/api/v3/global" | grep -iE "x-
 | `emitError` di response body | Response dan log function | Write DB gagal; periksa detail error dan constraint `journal_trades` |
 | Universe kosong | `select count(*) from journal_assets where active;` | Seed ulang atau paksa via admin "Discover Now" |
 
-#### 2. CoinGecko/Binance 429 di proxy (cron path)
+#### 2. Binance 429 di proxy (cron path)
 
 ```bash
-curl -sI "https://rabalaba.pages.dev/api/coingecko/api/v3/search/trending" | grep -i x-rabalaba
+curl -sI "https://rabalaba.pages.dev/api/binance/fapi/v1/ticker/24hr" | grep -i x-rabalaba
 # X-Rabalaba-Cache: hit = OK (cached), miss/error = upstream bermasalah
 ```
 
-- **`X-Rabalaba-Cache: error-hit`** berarti upstream 429 dan proxy menyajikan stale/error. Tunggu errorTtl (60s) expire, atau set env `COINGECKO_DEMO_API_KEY` di dashboard Cloudflare Pages (quota naik; proxy inject header `x-cg-demo-api-key`). Lihat [`../02-technical-specs/04-cloudflare-proxy.md`](../02-technical-specs/04-cloudflare-proxy.md).
+- **`X-Rabalaba-Cache: error-hit`** berarti upstream 429 dan proxy menyajikan stale/error. Tunggu errorTtl (60s) expire. Lihat [`../02-technical-specs/04-cloudflare-proxy.md`](../02-technical-specs/04-cloudflare-proxy.md).
 - Direct CoinGecko/Binance 429 dari browser berarti IP visitor sendiri kena limit; kondisi by design dan tidak bisa di-fix server-side (lihat [`../05-explainers/03-server-vs-browser.md`](../05-explainers/03-server-vs-browser.md)).
 
 #### 3. Yahoo proxy 401 (crumb expired)
@@ -171,8 +171,8 @@ select count(*), active, source from public.journal_assets group by active, sour
 ```bash
 # SPA alive?
 curl -sI https://rabalaba.pages.dev | grep -iE "HTTP|cf-cache-status"
-# CoinGecko proxy (cron path) cache header
-curl -sI "https://rabalaba.pages.dev/api/coingecko/api/v3/global" | grep -iE "x-rabalaba"
+# Binance proxy (cron path) cache header
+curl -sI "https://rabalaba.pages.dev/api/binance/fapi/v1/ticker/24hr" | grep -iE "x-rabalaba"
 ```
 
 ### Incident playbook
@@ -189,14 +189,14 @@ curl -sI "https://rabalaba.pages.dev/api/coingecko/api/v3/global" | grep -iE "x-
 | `emitError` in the response body | Function response and logs | DB writes failed; inspect error details and `journal_trades` constraints |
 | Empty universe | `select count(*) from journal_assets where active;` | Re-seed or force through admin "Discover Now" |
 
-#### 2. CoinGecko/Binance 429 on the proxy (cron path)
+#### 2. Binance 429 on the proxy (cron path)
 
 ```bash
-curl -sI "https://rabalaba.pages.dev/api/coingecko/api/v3/search/trending" | grep -i x-rabalaba
+curl -sI "https://rabalaba.pages.dev/api/binance/fapi/v1/ticker/24hr" | grep -i x-rabalaba
 # X-Rabalaba-Cache: hit = OK (cached), miss/error = upstream trouble
 ```
 
-- **`X-Rabalaba-Cache: error-hit`** signals upstream 429 with stale/error serving. Wait for the 60s errorTtl to expire, or set the `COINGECKO_DEMO_API_KEY` env in the Cloudflare Pages dashboard (higher quota; the proxy injects the `x-cg-demo-api-key` header). See [`../02-technical-specs/04-cloudflare-proxy.md`](../02-technical-specs/04-cloudflare-proxy.md).
+- **`X-Rabalaba-Cache: error-hit`** signals upstream 429 with stale/error serving. Wait for the 60s errorTtl to expire. See [`../02-technical-specs/04-cloudflare-proxy.md`](../02-technical-specs/04-cloudflare-proxy.md).
 - Direct browser 429 from CoinGecko/Binance signals a per-visitor IP limit; the condition holds by design with no server-side fix (see [`../05-explainers/03-server-vs-browser.md`](../05-explainers/03-server-vs-browser.md)).
 
 #### 3. Yahoo proxy 401 (expired crumb)

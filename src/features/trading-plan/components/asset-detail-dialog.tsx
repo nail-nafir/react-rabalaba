@@ -44,6 +44,8 @@ import { useIdxContext } from "@/services/queries/use-idx-context";
 import { useUsContext } from "@/services/queries/use-us-context";
 import { useFundamentals } from "@/services/queries/use-fundamentals";
 import { useSmartMoney } from "@/services/queries/use-smart-money";
+import { useMacroContext } from "@/services/queries/use-macro-context";
+import { EventRiskBadge, MacroContextCard } from "./macro-context";
 import { useQueryClient } from "@tanstack/react-query";
 import { PercentageChange } from "@/components/shared/percentage-change";
 import {
@@ -253,6 +255,7 @@ function AssetDetailDialogContent({
     asset?.symbol,
     asset?.assetType,
   );
+  const macro = useMacroContext(asset);
   const smAssets = useMemo(() => (asset ? [asset] : []), [asset]);
   const { data: smartMoneyMap, isUnavailable: smartMoneyUnavailable } =
     useSmartMoney(smAssets);
@@ -350,12 +353,14 @@ function AssetDetailDialogContent({
         idx: idxContext,
         us: usContext,
       },
+      macro,
     });
   }, [
     backtest,
     candles,
     enriched,
     idxContext,
+    macro,
     marketContext,
     signalStatus,
     usContext,
@@ -556,6 +561,7 @@ function AssetDetailDialogContent({
                 {t("dialog.suppressed_badge")}
               </Badge>
             )}
+            <EventRiskBadge context={macro} />
           </div>
         ) : (
           <div className="flex items-center gap-3 mt-3">
@@ -1434,6 +1440,9 @@ function AssetDetailDialogContent({
                     </CardContent>
                   </Card>
                 ) : null)}
+
+              {/* Macro agenda, seasonality and flow references: context only, shown with or without a signal. */}
+              <MacroContextCard context={macro} />
             </div>
 
             <Separator />

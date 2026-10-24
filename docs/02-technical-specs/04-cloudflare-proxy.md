@@ -11,7 +11,7 @@
 
 ### Ringkasan
 - Proxy merupakan tier JSON caching di Pages Functions. Desain sat-set.
-- Engine yang sama melayani Yahoo, Binance, CoinGecko, dan kalender Fed serta Yahoo.
+- Engine yang sama melayani Yahoo, Binance, dan kalender Fed serta Yahoo.
 - Browser direct untuk global dan derivatives, cron via proxy.
 
 ### Engine Cache
@@ -39,13 +39,12 @@ flowchart TD
 ### Route
 | Route | Upstream Dan Cache | Catatan |
 |---|---|---|
-| `coingecko › proxy` | Host demo plus fresh 1800s | Dipakai cron trending |
 | `binance › proxy` | Futures plus fresh 300-1800s | Dipakai cron ticker |
 | `yahoo › proxy` | Chart plus quote plus search | Crumb untuk quoteSummary |
+| `etf-flows` | Net flow harian ETF spot BTC/ETH CoinGlass v4; fresh 3600s + stale 86400s | Hanya GET `?asset=btc|eth`; tanpa secret `COINGLASS_API_KEY` menjawab 503 (fitur nonaktif); payload dinormalisasi sebelum cache |
 | `calendar/[source]` | Kalender Fed dan Yahoo per bulan; fresh 1800s + stale 21600s | Hanya GET `?month=YYYY-MM`, sumber lain 404; Fed: BOM dibuang sebelum parse; Yahoo: API visualization + crumb, rentang penuh dibelah waktu; validasi sebelum cache, cache per bulan |
 
 - Yahoo memakai auth crumb dan cookie dengan refresh saat 401.
-- CoinGecko menyuntik demo key dari server tanpa ekspos browser.
 - Binance memakai UA browser asli dengan timeout 5000ms.
 - Hanya JSON sehat yang di-cache, error di-cache singkat.
 
@@ -58,7 +57,6 @@ flowchart TD
   B --> BND[Binance Direct]
   C[Cron] --> P[Cloudflare Proxy]
   P --> Y[Yahoo Upstream]
-  P --> CG[CoinGecko Upstream]
   P --> BN[Binance Upstream]
   YP --> Y
   CGD --> CG
@@ -80,7 +78,7 @@ flowchart TD
 
 ### Overview
 - Proxy is a JSON caching tier on Pages Functions. Design deep-dive.
-- The same engine serves Yahoo, Binance, CoinGecko and the Fed and Yahoo calendars.
+- The same engine serves Yahoo, Binance and the Fed and Yahoo calendars.
 - Browser stays direct for global and derivatives, cron via proxy.
 
 ### Cache Engine
@@ -108,13 +106,12 @@ flowchart TD
 ### Routes
 | Route | Upstream And Cache | Notes |
 |---|---|---|
-| `coingecko › proxy` | Demo host plus fresh 1800s | Used by trending cron |
 | `binance › proxy` | Futures plus fresh 300-1800s | Used by ticker cron |
 | `yahoo › proxy` | Chart plus quote plus search | Crumb for quoteSummary |
+| `etf-flows` | CoinGlass v4 daily US spot BTC/ETH ETF net flow; fresh 3600s + stale 86400s | GET `?asset=btc|eth` only; without the `COINGLASS_API_KEY` secret it answers 503 (feature off); payload normalized before caching |
 | `calendar/[source]` | Fed and Yahoo calendars per month; fresh 1800s + stale 21600s | GET `?month=YYYY-MM` only, other sources 404; Fed: BOM stripped before parsing; Yahoo: visualization API + crumb, full answers split in time; validate before caching, cached per month |
 
 - Yahoo uses crumb and cookie auth with refresh on 401.
-- CoinGecko injects server demo key without browser exposure.
 - Binance uses real browser UA with 5000ms timeout.
 - Only healthy JSON is cached, errors cache briefly.
 
@@ -127,7 +124,6 @@ flowchart TD
   B --> BND[Binance Direct]
   C[Cron] --> P[Cloudflare Proxy]
   P --> Y[Yahoo Upstream]
-  P --> CG[CoinGecko Upstream]
   P --> BN[Binance Upstream]
   YP --> Y
   CGD --> CG

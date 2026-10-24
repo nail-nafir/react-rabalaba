@@ -7,6 +7,25 @@
 
 ## [Unreleased]
 
+### Added (Konteks makro & aliran dana, 2026-10-24)
+
+- **Badge event risk dan kartu Konteks Makro & Aliran Dana di dialog aset**: badge kuning muncul bila rilis berdampak tinggi (FOMC, CPI, NFP, suku bunga) jatuh dalam 24 jam. Kartu baru berlabel "Bukan sinyal" menampilkan agenda makro berikutnya, statistik musiman bulan berjalan (naik X dari N tahun, median, sejak 2010, disembunyikan bila kurang dari 5 tahun), net flow ETF spot BTC/ETH AS untuk kripto, hari sejak halving, dan review MSCI berikutnya untuk saham ID. Semua data display-only, tidak mengubah sinyal, dan ikut dikirim ke Sensei lewat `overlays.macro`. (`macro-context.tsx`, `use-macro-context.ts`, `seasonality.ts`, `asset-detail-dialog.tsx`, `terminal-context-builders.ts`)
+- **Tanggal review MSCI di kalender ekonomi**: event `msci` tanpa jam dari konstanta terbitan MSCI (Agustus dan November 2026, Februari 2027), hanya tampil selama minimal satu sumber live tersedia. (`src/constants/macro.ts`, `calendar.ts`, `services/api/calendar.ts`)
+- **Route `/api/etf-flows?asset=btc|eth`**: net flow harian ETF spot dari CoinGlass v4 lewat proxy cache (fresh 1 jam, stale 1 hari). Tanpa secret `COINGLASS_API_KEY` route menjawab 503 dan kartu menampilkan hari sejak halving sebagai gantinya. (`functions/api/etf-flows.ts`, `src/features/market/model/etf-flows.ts`)
+- **Event-risk badge and a Macro & Flow Context card in the asset dialog**: an amber badge appears when a high-impact release (FOMC, CPI, NFP, rate decision) falls within 24 hours. A new card labelled "Not a signal" shows the next macro release, the running month's seasonality (up X of N years, median, since 2010, hidden under 5 years), US spot BTC/ETH ETF net flow for crypto, days since the halving, and the next MSCI review for ID stocks. All of it is display-only, never changes a signal, and reaches Sensei as `overlays.macro`. (`macro-context.tsx`, `use-macro-context.ts`, `seasonality.ts`, `asset-detail-dialog.tsx`, `terminal-context-builders.ts`)
+- **MSCI review dates in the economic calendar**: date-only `msci` events from MSCI-published constants (August and November 2026, February 2027), shown only while at least one live source is available. (`src/constants/macro.ts`, `calendar.ts`, `services/api/calendar.ts`)
+- **`/api/etf-flows?asset=btc|eth` route**: CoinGlass v4 daily spot ETF net flow through the caching proxy (1 h fresh, 1 day stale). Without the `COINGLASS_API_KEY` secret the route answers 503 and the card shows days since the halving instead. (`functions/api/etf-flows.ts`, `src/features/market/model/etf-flows.ts`)
+
+### Fixed (Recap Discord, 2026-10-24)
+
+- **Recap mingguan dan bulanan tidak lagi terpotong di 1.000 trade**: query closed dan emitted di `daily-summary` kini dipaginasi dengan `collectPaginatedRows` yang sama dengan Jurnal. Agustus 2026 punya 1.560 close, jadi recap bulanannya dulu hanya menghitung sebagian. Bila pembacaan gagal, recap tidak dikirim dan klaimnya dilepas agar tick berikutnya mencoba lagi. (`supabase/functions/daily-summary/index.ts`, `src/core/edge-engine.ts`)
+- **Weekly and monthly recaps no longer stop at 1,000 trades**: the closed and emitted queries in `daily-summary` now paginate with the same `collectPaginatedRows` the Journal uses. August 2026 had 1,560 closes, so its monthly recap used to count only part of them. A failed read sends no recap and releases its claim so the next tick retries. (`supabase/functions/daily-summary/index.ts`, `src/core/edge-engine.ts`)
+
+### Removed (Clean code, 2026-10-24)
+
+- **Kode mati dihapus**: proxy `/api/coingecko` (browser memanggil CoinGecko langsung dan discovery tidak lagi memakainya), tipe `SpeculativeRisk` yang selalu kosong beserta plumbing Sensei-nya, serta `LEBARAN_DATES`, `IDX_AUTO_REJECT_TIERS`, `STATUS_COLORS`, dan `STATUS_LABEL_KEYS` tanpa pemakai. Dokumen proxy, runbook, dan keamanan ikut diperbarui. (`functions/api/coingecko/[[path]].ts`, `src/types/asset.ts`, `src/constants/idx.ts`, `src/constants/taxonomy/*`)
+- **Dead code removed**: the `/api/coingecko` proxy (the browser calls CoinGecko directly and discovery no longer uses it), the always-empty `SpeculativeRisk` type with its Sensei plumbing, and the unused `LEBARAN_DATES`, `IDX_AUTO_REJECT_TIERS`, `STATUS_COLORS` and `STATUS_LABEL_KEYS`. The proxy, runbook and security docs are updated to match. (`functions/api/coingecko/[[path]].ts`, `src/types/asset.ts`, `src/constants/idx.ts`, `src/constants/taxonomy/*`)
+
 ### Changed (Lebar dialog, 2026-10-21)
 
 - **Dialog detail kini 896px**: delapan dialog yang tadinya 672px (`sm:max-w-2xl`), yaitu detail aset di Pasar, detail trade di Jurnal, kalender ekonomi, pola, strategi, kalkulator risiko, testimoni, dan pengaturan jurnal, kini memakai `sm:max-w-4xl`. Lebarnya juga dipasang `sm:w-[calc(100%-2rem)]`, jadi di layar 640 sampai 927px dialog tetap menyisakan celah tepi 16px. Komponen shadcn tidak diubah. (8 file dialog, `tests/chat-ui.test.mjs`)

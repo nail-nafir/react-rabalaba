@@ -1,12 +1,16 @@
 import { z } from "zod";
 import { recapWindow } from "../../../core/automation/period-summary";
 import { COUNTRY_TO_CURRENCY, getCurrencyCode } from "../../../lib/country";
+import { MSCI_INDEX_REVIEWS, MSCI_REVIEW_URL } from "../../../constants/macro";
 import type { CalendarData, CalendarEvent, CalendarSource, EventImpact } from "../../../types/calendar";
 
 export const CALENDAR_SOURCES = {
   fed: { name: "Federal Reserve", url: "https://www.federalreserve.gov/newsevents/calendar.htm" },
   yahoo: { name: "Yahoo Finance", url: "https://finance.yahoo.com/calendar/economic/" },
+  msci: { name: "MSCI", url: MSCI_REVIEW_URL },
 } as const;
+/** MSCI dates are published constants, so only these two are fetched. */
+export const REMOTE_CALENDAR_SOURCES = ["fed", "yahoo"] as const;
 
 /** Major economies the calendar shows; the page's currency filter uses the same list. */
 export const CALENDAR_CURRENCIES = ["USD", "EUR", "GBP", "JPY", "AUD", "CNY", "IDR"] as const;
@@ -40,6 +44,7 @@ export function availableCalendarData(data: CalendarData, now: number): Calendar
     stale: source.stale || (source.checkedAt !== null && now - source.checkedAt > CALENDAR_FRESH_MS),
   }));
   const unavailable = new Set(sources.filter((source) => source.status === "unavailable").map((source) => source.source));
+  if (sources.every((source) => source.status === "unavailable")) unavailable.add("msci");
   return { sources, events: data.events.filter((event) => !unavailable.has(event.source)) };
 }
 
@@ -216,6 +221,19 @@ export function normalizeFedCalendar(text: string, month: string): CalendarEvent
         return [{ ...event, impact: row.type === "Stat" ? "low" as const : event.impact, ...(description ? { description } : {}) }];
       });
     });
+}
+
+/** Date-only MSCI review events for a month view; they move IDX via passive foreign funds. */
+export function msciCalendarEvents(month: string): CalendarEvent[] {
+  const { firstDate, lastDate } = calendarMonthWindow(month);
+  return MSCI_INDEX_REVIEWS.flatMap(({ review, type, announcement, effective }) => [
+    { date: announcement, title: `MSCI ${type === "semi_annual" ? "Semi-Annual" : "Quarterly"} Index Review announcement` },
+    { date: effective, title: "MSCI index review changes effective" },
+  ].filter(({ date }) => date >= firstDate && date <= lastDate).map(({ date, title }) => ({
+    id: `msci:${review}:${date}`, title, country: "ID", date, time: "", timestamp: null,
+    source: "msci" as const, sourceUrl: MSCI_REVIEW_URL, impact: "high" as const, category: "Economic",
+    assetRelevance: ["stocks" as const],
+  })));
 }
 
 export function mergeCalendarEvents(events: CalendarEvent[]): CalendarEvent[] {

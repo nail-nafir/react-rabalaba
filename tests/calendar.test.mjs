@@ -198,7 +198,7 @@ test('Fetches both sources through the same monthly route; a failed Fed leaves Y
   assert.deepEqual(urls.sort(), ['/api/calendar/fed?month=2026-09', '/api/calendar/yahoo?month=2026-09']);
   assert.equal(data.sources.find((s) => s.source === 'fed').status, 'unavailable');
   assert.equal(data.sources.find((s) => s.source === 'yahoo').status, 'ok');
-  assert.deepEqual(data.events.map((e) => e.id), [yahooEvent.id]);
+  assert.deepEqual(data.events.map((e) => e.id), ['msci:2026-08:2026-09-01', yahooEvent.id]);
 });
 
 test('All failures and damaged normalized payloads are not reported as successful empty calendars', async () => {
@@ -217,9 +217,9 @@ test('Stale cache retains its check time and expires instead of showing old even
   const data = await service.fetchEconomicCalendar('2026-09');
   assert.equal(data.sources.find((s) => s.source === 'fed').checkedAt, checkedAt);
   assert.equal(data.sources.find((s) => s.source === 'fed').stale, true);
-  assert.equal(data.events.length, 1);
+  assert.deepEqual(data.events.map((e) => e.source), ['msci', 'fed']);
   const expired = model.availableCalendarData(data, checkedAt + model.CALENDAR_MAX_AGE_MS + 1);
-  assert.equal(expired.events.length, 0);
+  assert.equal(expired.events.length, 0, 'static MSCI dates never stand in for an expired calendar');
   assert.ok(expired.sources.every((s) => s.status === 'unavailable'));
 });
 
@@ -317,7 +317,7 @@ test('Client rejects source spoofing, wrong WIB dates and expired payloads; vali
   }
   globalThis.fetch = async () => Response.json(sourceResponse([]));
   const result = await service.fetchEconomicCalendar('2026-09');
-  assert.equal(result.events.length, 0);
+  assert.deepEqual(result.events.map((e) => e.source), ['msci'], 'a valid empty month still carries published MSCI dates');
   assert.ok(result.sources.every((s) => s.status === 'ok'));
 });
 

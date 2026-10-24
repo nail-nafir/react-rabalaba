@@ -109,29 +109,6 @@ export interface Fundamentals {
   nextEarningsMs?: number;
 }
 
-/** OHLC-only speculative/"gorengan" heuristics for Indonesian stocks
- *  (Phase 2). Auto-reject bands are approximations from daily closes — the
- *  special monitoring board (full call auction ±10%) is NOT detectable from
- *  OHLC, so warnings are phrased as approximate. */
-export interface SpeculativeRisk {
-  flags: {
-    nearAra: boolean;
-    nearArb: boolean;
-    limitLock: boolean;
-    consecutiveLimitMoves: number;
-    lowLiquidity: boolean;
-    extremeRange: boolean;
-    pennyZone: boolean;
-  };
-  /** Count of raised flags — drives risk escalation, never signal changes. */
-  severity: number;
-  warnings: string[];
-  /** Auto-reject band as fractions of the reference price (ara = up limit,
-   *  arb = down limit). Split so an asymmetric regime is a one-line change. */
-  band: { ara: number; arb: number };
-  medianDailyValueRp: number;
-}
-
 export interface UnifiedAsset {
   symbol: string;
   name: string;
@@ -167,6 +144,4 @@ export interface UnifiedAsset {
   relativeStrength?: RelativeStrength;
   /** Fundamentals + analyst overlay (stocks only), when available. */
   fundamentals?: Fundamentals;
-  /** Speculative/"gorengan" risk heuristics (id-stock only, Phase 2). */
-  speculativeRisk?: SpeculativeRisk;
 }

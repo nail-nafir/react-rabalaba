@@ -45,6 +45,8 @@ export {
 // WIB calendar-window math for the daily/weekly/monthly Discord recaps.
 export { recapWindow } from "./automation/period-summary";
 export type { RecapPeriod, RecapWindow } from "./automation/period-summary";
+// PostgREST caps a response at 1,000 rows; a month of closes can exceed it.
+export { collectPaginatedRows } from "@/features/journal/model/paginated-rows";
 export type {
   JournalAlert,
   DailySummaryInput,

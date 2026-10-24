@@ -1,6 +1,6 @@
 export type EventImpact = 'high' | 'medium' | 'low';
 export type EventAssetRelevance = 'stocks' | 'crypto' | 'commodities';
-export type CalendarSource = 'fed' | 'yahoo';
+export type CalendarSource = 'fed' | 'yahoo' | 'msci';
 
 export interface CalendarSourceState {
   source: CalendarSource;

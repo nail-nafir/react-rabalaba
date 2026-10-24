@@ -1,4 +1,4 @@
-import type { CalendarEvent, CalendarSource } from "../../../src/types/calendar";
+import type { CalendarEvent } from "../../../src/types/calendar";
 import {
   CALENDAR_COUNTRIES, calendarMonthWindow, normalizeFedCalendar, normalizeYahooCalendar, yahooCalendarRows,
 } from "../../../src/features/economic-calendar/model/calendar";
@@ -64,7 +64,7 @@ async function loadYahoo(month: string): Promise<CalendarEvent[]> {
   return normalizeYahooCalendar(await yahooRows(from, to), month);
 }
 
-const SOURCES: Record<CalendarSource, { feed: string; load: (month: string) => Promise<CalendarEvent[]> }> = {
+const SOURCES: Record<"fed" | "yahoo", { feed: string; load: (month: string) => Promise<CalendarEvent[]> }> = {
   fed: { feed: FED_FEED, load: loadFed },
   yahoo: { feed: YAHOO_FEED, load: loadYahoo },
 };
@@ -77,7 +77,7 @@ export const onRequest: PagesFunction = async (context) => {
   // Only the month on screen: never an arbitrary URL or forwarded user input.
   const month = /^\?month=(\d{4}-(?:0[1-9]|1[0-2]))$/.exec(new URL(context.request.url).search)?.[1];
   if (!month) return jsonErrorResponse("Calendar requires ?month=YYYY-MM", 400);
-  const { feed, load } = SOURCES[source as CalendarSource];
+  const { feed, load } = SOURCES[source as keyof typeof SOURCES];
 
   // Loaders throw on any upstream failure, so the proxy serves the last good month instead.
   return proxyJsonRequest(context, {
