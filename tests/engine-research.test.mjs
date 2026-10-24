@@ -7,7 +7,7 @@ import { createServer } from "vite";
 import { aggregate, passesMetrics, windowTrades, pairedBlockBootstrap, selectCandidate, compare } from "../scripts/research-metrics.mjs";
 import { journalTrades, claimHoldout, excursions, reconstructJournalEntries } from "../scripts/research-data.mjs";
 import { dateBounds } from "../scripts/gate-compare.mjs";
-import { parseArchiveCsv, buildCryptoSnapshots } from "../scripts/collect-research-flow.mjs";
+import { v7Decision, tideByDay, tideFilter, pullbackDecisions, breakoutDecisions } from "../scripts/research-strategies.mjs";
 
 let server;
 async function load(path) {
@@ -128,74 +128,23 @@ test("forex session dates follow the exchange timezone across a UTC midnight", a
   assert.deepEqual(sessionStartIndices(bars, "Europe/London"), [0]);
 });
 
-test("future candles, current-day volume and missing flow cannot rewrite past decisions", async () => {
+test("future candles cannot rewrite past decisions", async () => {
   const { buildDecisionSeries } = await load("/src/core/engine/backtest.ts");
-  const { equityFlow } = await load("/src/core/engine/research.ts");
   const input = candles(1000);
   const options = { assetType: "us-stock", lookbackSessions: 60, includeResearchFeatures: true };
   const original = buildDecisionSeries(input, options);
   const changed = input.map((c, i) => i > 700 ? { ...c, close: c.close * 2, high: c.high * 3, volume: 1e8 } : c);
   assert.deepEqual(buildDecisionSeries(changed, options).filter((d) => d.barIndex <= 700), original.filter((d) => d.barIndex <= 700));
-  const today = Math.floor(input.at(-1).timestamp / 86400);
-  assert.deepEqual(equityFlow(input, "us-stock"), equityFlow(input.map((c) => Math.floor(c.timestamp / 86400) === today ? { ...c, volume: 1e8 } : c), "us-stock"));
-  const noFlow = { ...options, researchFlow: () => null };
-  assert.deepEqual(buildDecisionSeries(input, noFlow), buildDecisionSeries(input, { ...noFlow, volumeReplacement: 1 }));
 });
 
-test("flow validation rejects stale, future, wrong-contract and mismatched-period data", async () => {
-  const { flowAtDecision, cryptoFlow } = await load("/src/core/engine/research.ts");
+test("flow validation rejects stale and future publications", async () => {
+  const { flowAtDecision } = await load("/src/core/engine/research.ts");
   const at = 1736000000;
-  const flow = { source: "binance-usdm", score: 0.5, observedAt: at, availableAt: at + 60, expiresAt: at + 3600 };
+  const flow = { source: "etf", score: 0.5, observedAt: at, availableAt: at + 60, expiresAt: at + 3600 };
   assert.equal(flowAtDecision(flow, at), null);
   assert.equal(flowAtDecision(flow, at + 3601), null);
   assert.equal(flowAtDecision({ ...flow, score: NaN }, at + 100), null);
-  const snapshot = { symbol: "BTC-USD", contract: "BTCUSDT", venue: "binance-usdm", startAt: at - 86400, endAt: at, availableAt: at + 60, openInterestStart: 100, openInterestEnd: 110, priceStart: 100, priceEnd: 105, fundingAt: at, fundingIntervalHours: 4, fundingRate: 0.0003, longShortRatio: 1, longShortAt: at };
-  assert.equal(cryptoFlow(snapshot, "BTC-USD", "BTCUSDT", at + 100).score, 0); // +OI .4, normalized 8h funding -.4
-  assert.equal(cryptoFlow({ ...snapshot, endAt: at + 1 }, "BTC-USD", "BTCUSDT", at + 100), null);
-  assert.equal(cryptoFlow(snapshot, "ETH-USD", "ETHUSDT", at + 100), null);
-  assert.equal(cryptoFlow(snapshot, "BTC-USD", "BTCUSDT", at + 3601), null);
-});
-
-test("archives align 24h OI and same-venue prices, with delayed availability and actual funding interval", () => {
-  const at = Date.parse("2026-01-02T00:00:00Z") / 1000;
-  const metrics = parseArchiveCsv("create_time,symbol,sum_open_interest,count_long_short_ratio\n2026-01-02 00:00:00,BTCUSDT,110,2\n2026-01-01 00:00:00,BTCUSDT,100,1");
-  const prices = [{ open_time: (at - 86400) * 1000, open: 100 }, { open_time: at * 1000, open: 105 }];
-  const funding = [{ calc_time: at * 1000, funding_interval_hours: 4, last_funding_rate: 0.0002 }];
-  const snapshots = buildCryptoSnapshots("BTC-USD", "BTCUSDT", metrics, prices, funding, at, at + 7200);
-  assert.equal(snapshots.length, 1);
-  assert.equal(snapshots[0].availableAt, at + 3600);
-  assert.equal(snapshots[0].endAt - snapshots[0].startAt, 86400);
-  assert.equal(snapshots[0].fundingIntervalHours, 4);
-  assert.equal(snapshots[0].priceStart, 100);
-  assert.throws(() => buildCryptoSnapshots("BTC-USD", "ETHUSDT", metrics, prices, funding, at, at + 3600), /Invalid/);
-  assert.throws(() => buildCryptoSnapshots("BTC-USD", "BTCUSDT", [...metrics, metrics[0]], prices, funding, at, at + 3600), /duplicate/);
-  assert.throws(() => parseArchiveCsv("a,b\n1,2,3"), /Invalid/);
-});
-
-test("research scoring replaces volume before direction and retains the trend gate", async () => {
-  const { computeSignal } = await load("/src/core/engine/signals.ts");
-  const { buildSignalSeriesFromCandles } = await load("/src/core/market/candles.ts");
-  for (const direction of [1, -1]) {
-    const bars = candles().map((c, i) => ({ ...c, close: 200 + direction * i * 0.2, high: 202 + direction * i * 0.2, low: 198 + direction * i * 0.2 }));
-    const input = { ...buildSignalSeriesFromCandles(bars), assetType: "crypto", dailyEma50: bars.at(-1).close };
-    const base = computeSignal(input);
-    assert.deepEqual(computeSignal(input, { volumeScore: NaN, volumeReplacement: 1 }), base);
-    const score = -direction;
-    const half = computeSignal(input, { volumeScore: score, volumeReplacement: 0.5 });
-    const full = computeSignal(input, { volumeScore: score, volumeReplacement: 1 });
-    assert.equal(full.categoryScores.volume, score);
-    assert.equal(half.categoryScores.volume, (base.categoryScores.volume + score) / 2);
-    assert.notEqual(full.directionScore, base.directionScore);
-    const gated = computeSignal({ ...input, higherTimeframeEma200: direction > 0 ? 1e6 : 0.1 }, { volumeScore: direction, volumeReplacement: 1 });
-    assert.equal(gated.signal, "neutral");
-  }
-  const thresholdBars = Array.from({ length: 320 }, (_, i) => {
-    const close = 100 + i * 0.06 + Math.sin(i / 6) * 2;
-    return { open: close, close, high: close + 1, low: close - 1, volume: 1000 + i * 3, timestamp: 1000 + i * 3600 };
-  });
-  const input = { ...buildSignalSeriesFromCandles(thresholdBars), assetType: "crypto", dailyEma50: thresholdBars.at(-1).close };
-  assert.equal(computeSignal(input, { volumeScore: -1, volumeReplacement: 1 }).signal, "neutral");
-  assert.equal(computeSignal(input, { volumeScore: 1, volumeReplacement: 1 }).signal, "long");
+  assert.equal(flowAtDecision(flow, at + 100), flow);
 });
 
 test("entry diagnostics measure structure room and extension for the journal audit", async () => {
@@ -264,4 +213,53 @@ test("journal entry reconstruction uses only the recorded decision's history", a
   assert.ok(Number.isFinite(one.diagnostics.extensionAtr));
   assert.ok(Number.isFinite(one.diagnostics.mfeRUpperBound));
   assert.deepEqual(one.diagnostics, two.diagnostics);
+});
+
+test("arena strategies follow their pre-registered rules without look-ahead", async () => {
+  const neutral = (reason, directionScore, research = {}) => ({ barIndex: 300, outlook: { signal: "neutral", suppressedReason: reason, directionScore }, research: { close: 100, ...research } });
+  // v7 undoes only the v8 history and cost holds; a history hold still meets v7's own trend gate.
+  assert.equal(v7Decision(neutral("cost", 0.4)).outlook.signal, "long");
+  assert.equal(v7Decision(neutral("cost", -0.4)).outlook.signal, "short");
+  assert.equal(v7Decision(neutral("history", 0.4, { ema2004h: 105 })).outlook.signal, "neutral");
+  assert.equal(v7Decision(neutral("history", 0.4, { ema2004h: 95 })).outlook.signal, "long");
+  for (const reason of ["trend", "chop", "countertrend"]) assert.equal(v7Decision(neutral(reason, 0.9)).outlook.signal, "neutral");
+
+  const { sessionStartIndices } = await load("/src/core/engine/research.ts");
+  const { resampleCandlesToDaily } = await load("/src/core/market/candles.ts");
+  const { calculateEMA } = await load("/src/core/engine/indicators.ts");
+  const tideDeps = { sessionStartIndices, resampleCandlesToDaily, calculateEMA };
+  const bars = Array.from({ length: 24 * 120 }, (_, i) => {
+    const close = 100 + i * 0.05;
+    return { timestamp: 1735689600 + i * 3600, open: close, high: close + 0.5, low: close - 0.5, close, volume: 1 };
+  });
+  const tides = tideByDay(bars, "UTC", tideDeps);
+  const day = Math.floor(bars[24 * 90].timestamp / 86400);
+  assert.deepEqual(tides.get(day), { up: true, down: false });
+  const crashed = bars.map((c, i) => i >= 24 * 90 ? { ...c, open: 1, high: 1, low: 1, close: 1 } : c);
+  assert.deepEqual(tideByDay(crashed, "UTC", tideDeps).get(day), tides.get(day), "a day's tide ignores that day and later candles");
+
+  // C1 waits against the tide only while the 24-bar run is at least 2 ATR.
+  const decision = { barIndex: 24 * 90 + 30, research: { decisionClosedAt: bars[24 * 90 + 30].timestamp + 3600 } };
+  const short = { signal: "short", indicators: { atr: 0.1 } };
+  assert.equal(tideFilter({ candles: bars, tides })({ decision, outlook: short }), true, "short move against an uptrend is a fall, not a chase");
+  const chased = bars.map((c, i) => i === decision.barIndex ? { ...c, close: bars[decision.barIndex - 24].close - 1 } : c);
+  assert.equal(tideFilter({ candles: chased, tides })({ decision, outlook: short }), false);
+  assert.equal(tideFilter({ candles: chased, tides })({ decision, outlook: { ...short, signal: "long" } }), true, "with the tide nothing waits");
+
+  // C2 and C3 emit only on their trigger and only through the v8 holds.
+  const deps = { computeTradingPlan: (_, entry) => ({ entry, stopLoss: entry * 0.95 }), TRADE_COSTS: { crypto: 0.001 }, MAX_COST_TO_RISK: 0.1 };
+  const ready = (i, indicators) => ({ barIndex: i, outlook: { signal: "neutral", dataQuality: { ready: true }, regime: "trending", indicators },
+    research: { close: bars[i].close, ema50Daily: 1, ema2001h: 1, ema2004h: 1, decisionClosedAt: bars[i].timestamp + 3600 } });
+  const touchAt = 2000, fireAt = 2002;
+  const pullback = bars.map((c, i) => i === touchAt ? { ...c, low: c.close - 5 } : i === fireAt ? { ...c, close: bars[touchAt].high + 1 } : c);
+  const trend = { adx: 35, plusDI: 30, minusDI: 10, ema20: bars[touchAt].close - 1, atr: 1 };
+  const series = [ready(touchAt, trend), ready(touchAt + 1, trend), { ...ready(fireAt, trend), research: { ...ready(fireAt, trend).research, close: pullback[fireAt].close } }];
+  assert.deepEqual(pullbackDecisions({ candles: pullback, decisions: series, assetType: "crypto", deps }).map((d) => d.outlook.signal), ["neutral", "neutral", "long"]);
+  const weak = series.map((d) => ({ ...d, outlook: { ...d.outlook, indicators: { ...trend, adx: 20 } } }));
+  assert.equal(pullbackDecisions({ candles: pullback, decisions: weak, assetType: "crypto", deps }).at(-1).outlook.signal, "neutral");
+  const breakout = bars.map((c, i) => i === fireAt ? { ...c, close: c.close + 10 } : c);
+  const up = new Map([[Math.floor((bars[fireAt].timestamp + 3600) / 86400), { up: true, down: false }]]);
+  const fired = breakoutDecisions({ candles: breakout, decisions: [{ ...ready(fireAt, trend), research: { ...ready(fireAt, trend).research, close: breakout[fireAt].close } }], assetType: "crypto", ownTides: up, deps });
+  assert.equal(fired[0].outlook.signal, "long");
+  assert.equal(breakoutDecisions({ candles: breakout, decisions: [ready(fireAt, trend)], assetType: "crypto", ownTides: new Map(), deps })[0].outlook.signal, "neutral", "no tide, no breakout");
 });

@@ -110,7 +110,7 @@ export function cohortReport(trades) {
   const summarize = (rows) => ({ gross: aggregate(rows, { gross: true }), net: aggregate(rows), netDoubleCost: aggregate(rows, { costMultiplier: 2 }) });
   return {
     ...summarize(trades),
-    cohorts: Object.fromEntries(["engineVersion", "assetType", "direction", "regime", "tier", "exitReason"].map((key) => [key,
+    cohorts: Object.fromEntries(["engineVersion", "assetType", "direction", "regime", "tier", "exitReason", "tide", "halfYear", "executable"].map((key) => [key,
       Object.fromEntries([...new Set(trades.map((t) => t[key] ?? "unavailable"))].map((value) => [value, summarize(trades.filter((t) => (t[key] ?? "unavailable") === value))])),
     ])),
   };

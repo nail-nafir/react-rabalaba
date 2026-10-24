@@ -11,7 +11,7 @@ import {
   intervalSeconds,
 } from "@/core/market/candles";
 import type { NormalizedYahooCandle } from "@/core/market/candles";
-import { equityFlow, flowAtDecision, entryDiagnostics, sessionStartIndices, type ResearchFlow } from "./research";
+import { entryDiagnostics, sessionStartIndices } from "./research";
 import {
   TIMEFRAME_PRESETS,
   HIGHER_TIMEFRAME_FACTOR,
@@ -97,7 +97,6 @@ export interface SignalDecision {
     decisionClosedAt: number;
     windowStart: number;
     candleCount: number;
-    flow: ResearchFlow | null;
   };
 }
 
@@ -124,8 +123,6 @@ export interface BacktestOptions {
   sessionTimeZone?: string;
   /** Derive research-only 1H/4H/daily EMA fields from the same candle payload. */
   includeResearchFeatures?: boolean;
-  researchFlow?: (decisionClosedAt: number) => ResearchFlow | null;
-  volumeReplacement?: 0.5 | 1;
   /** v5 default: a closed direction cannot re-enter before neutral/opposite. */
   signalEpisodes?: boolean;
   entryFilter?: (args: BacktestEntryFilterArgs) => boolean;
@@ -353,8 +350,6 @@ export function buildDecisionSeries(
     | "lookbackSessions"
     | "sessionTimeZone"
     | "includeResearchFeatures"
-    | "researchFlow"
-    | "volumeReplacement"
   > = {},
 ): SignalDecision[] {
   const {
@@ -364,8 +359,6 @@ export function buildDecisionSeries(
     lookbackSessions,
     sessionTimeZone = "UTC",
     includeResearchFeatures = false,
-    researchFlow,
-    volumeReplacement,
   } = options;
   const warmup = TIMEFRAME_PRESETS[timeframe].signalProfile.minCandles;
   if (lookbackSessions != null && (!Number.isInteger(lookbackSessions) || lookbackSessions < 1 || lookbackSeconds != null)) {
@@ -401,9 +394,6 @@ export function buildDecisionSeries(
     );
     const anchors = deriveTrendAnchors(decisionCandles, HIGHER_TIMEFRAME_FACTOR[timeframe]);
     const decisionClosedAt = candles[i].timestamp + (intervalSeconds(TIMEFRAME_PRESETS[timeframe].interval) ?? 3600);
-    const flow = includeResearchFeatures || volumeReplacement != null
-      ? flowAtDecision(researchFlow ? researchFlow(decisionClosedAt) : equityFlow(decisionCandles, assetType), decisionClosedAt)
-      : null;
     const outlook = computeSignal({
       ...series,
       assetType,
@@ -411,7 +401,7 @@ export function buildDecisionSeries(
       higherTimeframeTrend: higherTimeframe.trend,
       higherTimeframeReady: higherTimeframe.ready,
       ...anchors,
-    }, flow && volumeReplacement != null ? { volumeScore: flow.score, volumeReplacement } : undefined);
+    });
     const decision: SignalDecision = {
       barIndex: i,
       timestamp: candles[i].timestamp,
@@ -430,7 +420,6 @@ export function buildDecisionSeries(
         decisionClosedAt,
         windowStart: decisionCandles[0].timestamp,
         candleCount: decisionCandles.length,
-        flow,
       };
     }
     decisions.push(decision);

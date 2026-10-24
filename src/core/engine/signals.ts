@@ -81,10 +81,7 @@ const EMPTY_FIB_LEVELS = { 0.382: 0, 0.5: 0, 0.618: 0 };
  * The engine is a screener, not an execution system. It stays neutral when data
  * quality is poor because false precision is more dangerous than a missed setup.
  */
-export function computeSignal(
-  input: SignalInput,
-  research?: { volumeScore: number; volumeReplacement: 0.5 | 1 },
-): Outlook {
+export function computeSignal(input: SignalInput): Outlook {
   const {
     prices,
     volumes,
@@ -513,20 +510,10 @@ export function computeSignal(
     volatility: clampUnit(volatilityRaw / CATEGORY_MAX_SCORE.volatility),
     volume: clampUnit(volumeRaw / CATEGORY_MAX_SCORE.volume),
   };
-  const hasResearchFlow =
-    research != null &&
-    Number.isFinite(research.volumeScore) &&
-    Math.abs(research.volumeScore) <= 1 &&
-    (research.volumeReplacement === 0.5 || research.volumeReplacement === 1);
-  if (hasResearchFlow) {
-    categoryScores.volume =
-      categoryScores.volume * (1 - research.volumeReplacement) +
-      research.volumeScore * research.volumeReplacement;
-  }
   let directionScore = combineDirectionScore(
     categoryScores,
     regime,
-    dataQuality.volumeReliable || hasResearchFlow,
+    dataQuality.volumeReliable,
   );
 
   // ─── Layer 2: Higher-timeframe confirmation ──────────────

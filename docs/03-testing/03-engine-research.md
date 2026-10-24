@@ -7,16 +7,10 @@ Lihat [hasil audit dan eksperimen 12 Oktober 2026](04-engine-research-results-20
 ## Data dan perintah
 
 ```sh
-# Arsip publik: OI, harga kontrak yang sama, funding dengan interval aslinya,
-# dan rasio long/short. Tidak membutuhkan API key Binance.
-node scripts/collect-research-flow.mjs \
-  --from 2025-10-16 --to 2026-10-11 \
-  --out research.local/crypto-flow.json
-
 # Evaluasi lima aset per kelas. Tanpa --per-class, gunakan seluruh universe.
 npm run gate:compare -- \
   --from 2025-10-16 --to 2026-10-11 --per-class 5 \
-  --flow research.local/crypto-flow.json --out research.local/study
+  --out research.local/study
 
 # Alternatif akses Jurnal: array JSON hasil ekspor journal_trades.
 npm run gate:compare -- --journal /path/journal.json --out research.local/export-study
@@ -43,7 +37,7 @@ Baseline replay memakai fungsi sinyal v8 (gate riwayat dan biaya), exit runner, 
 
 ## Kandidat
 
-Kandidat baru cukup ditambah sebagai `nama → opsi replayDecisionSeries` di `CANDIDATES`. Kandidat di bawah dipensiunkan 2026-10-19 setelah gagal pada studi 12 Oktober; kode filter dan rebuild flow khususnya sudah dihapus, sedangkan plumbing flow (`research.ts`, `collect-research-flow.mjs`, opsi `researchFlow`/`volumeReplacement`) tetap tersedia.
+Kandidat baru cukup ditambah sebagai `nama → opsi replayDecisionSeries` di `CANDIDATES`. Kandidat di bawah dipensiunkan 2026-10-19 setelah gagal pada studi 12 Oktober. Plumbing flow-nya (`collect-research-flow.mjs`, opsi `researchFlow`/`volumeReplacement`, parameter riset di `computeSignal`) dihapus 2026-10-24. Yang tersisa hanya `flowAtDecision` (`research.ts`), penjaga point-in-time untuk data flow baru seperti ETF flow, yang diuji lewat `entryFilter`.
 
 | Kandidat (dipensiunkan) | Aturan awal |
 |---|---|
@@ -57,7 +51,7 @@ Tidak ada kategori berbobot tambahan. Flow derivatif yang valid dapat mengisi ka
 
 Saham menggunakan akumulasi OHLCV existing dengan sedikitnya 20 hari selesai, tanpa hari UTC berjalan dan tanpa volume harian nol. Ini **proksi akumulasi**, bukan identifikasi pembelian institusi.
 
-Kripto menggunakan arsip resmi USDT-M. Collector memeriksa checksum, schema, simbol, duplikasi, batas tanggal file, dan pasangan OI/harga berjarak tepat 24 jam pada kontrak yang sama. Funding dinormalisasi ke ekuivalen 8 jam menggunakan interval yang tercatat. Data future/stale pada funding atau rasio tidak ikut skor. File hilang tercatat dalam laporan coverage; nilainya tidak diisi nol.
+Saat itu kripto memakai arsip resmi USDT-M. Collector (sudah dihapus) memeriksa checksum, schema, simbol, duplikasi, batas tanggal file, dan pasangan OI/harga berjarak tepat 24 jam pada kontrak yang sama. Funding dinormalisasi ke ekuivalen 8 jam menggunakan interval yang tercatat. Data future/stale pada funding atau rasio tidak ikut skor. File hilang tercatat dalam laporan coverage; nilainya tidak diisi nol.
 
 **Asumsi publikasi:** arsip menyimpan waktu observasi REST, bukan waktu kedatangan historis di aplikasi. Eksperimen menunggu satu jam setelah observasi sebelum memakainya. Ini model delay yang harus diverifikasi dalam pencatatan forward. Waktu penerbitan file arsip harian tidak dipakai sebagai waktu observasi. Arsip bulanan bulan berjalan dapat belum tersedia; area tersebut kembali ke baseline.
 
