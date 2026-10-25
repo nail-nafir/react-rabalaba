@@ -7,6 +7,16 @@
 
 ## [Unreleased]
 
+### Fixed (Smart money kripto, 2026-10-26)
+
+- **Panel smart money kini terisi untuk pengguna Indonesia**: sebelumnya browser memanggil Binance Futures langsung, padahal ISP Indonesia memblokir `fapi.binance.com` lewat DNS dan Binance juga menolak proxy Cloudflare (403), jadi panel kosong. Data kini dari API publik Hyperliquid: gratis, tanpa key, CORS terbuka, dan cukup satu panggilan untuk semua perpetual. Funding disetarakan ke 8 jam supaya ambang ekstremnya tetap sama. Hyperliquid tidak menyediakan histori OI dan rasio long/short, jadi kedua kotak itu tampil "—". (`src/services/api/hyperliquid.ts`, `use-smart-money.ts`)
+- **Crypto smart-money panel now loads for Indonesian users**: the browser used to call Binance Futures directly, but Indonesian ISPs block `fapi.binance.com` by DNS and Binance also refuses the Cloudflare proxy (403), so the panel stayed empty. Data now comes from the Hyperliquid public API: free, keyless, CORS-open, one call for every perp. Funding is scaled to an 8-hour equivalent so the extreme threshold keeps its meaning. Hyperliquid publishes no OI history or long/short ratio, so those two cells show "—". (`src/services/api/hyperliquid.ts`, `use-smart-money.ts`)
+
+### Changed (Riset order flow, 2026-10-26)
+
+- **Order flow diuji sebagai pemicu entry dan tidak dipasang**: CVD spot Binance (kripto) dan proksi close-location × volume (saham US/ID) diuji di 164 simbol dengan aturan yang dikunci sebelum replay. Ada dua setup: breakout plus flow (FB) dan antisipasi flow sebelum breakout (FA). Keduanya gagal, dan flow tidak menambah nilai dibanding breakout biasa. Engine tidak berubah. Detail di `docs/03-testing/10-flow-accumulation.md`.
+- **Order flow tested as an entry trigger and not shipped**: Binance spot CVD (crypto) and a close-location × volume proxy (US/ID stocks) were tested on 164 symbols under a rule locked before replay, in two setups: breakout plus flow (FB) and flow anticipation before a breakout (FA). Both failed, and flow added nothing over a plain breakout. The engine is unchanged. Details in `docs/03-testing/10-flow-accumulation.md`.
+
 ### Changed (ETF flow gratis, 2026-10-26)
 
 - **ETF flow kini gratis tanpa API key**: `/api/etf-flows` mengambil net flow ETF spot BTC AS dari TFTC (CC BY 4.0), menggantikan CoinGlass berbayar. Secret `COINGLASS_API_KEY` tidak dipakai lagi. Semua aset kripto menampilkan flow BTC, dan kartu makro menulis tautan "Lihat sumber: TFTC". Filter sinyal "searah ETF flow" sudah diuji dan gagal (kripto development −0,038R vs +0,065R per trade), jadi ETF flow tetap tampilan saja. Detail ada di `docs/03-testing/09-etf-flow-filter.md`. (`functions/api/etf-flows.ts`, `etf-flows.ts`, `use-macro-context.ts`, `macro-context.tsx`)

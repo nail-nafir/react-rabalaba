@@ -44,7 +44,7 @@ Status verifikasi: 2026-09-16 | Verification status: 2026-09-16 — pointer ring
 
 ### 5. Jalur market
 
-- Browser: Yahoo melalui proxy `/api/yahoo` (crumb/cookie gating hanya dapat dilakukan proxy); CoinGecko `/global` + `/coins/markets` dan Binance derivatives langsung ke upstream memakai IP pengunjung agar kuota terpisah per pengunjung dan terhindar dari 429 IP shared.
+- Browser: Yahoo melalui proxy `/api/yahoo` (crumb/cookie gating hanya dapat dilakukan proxy); CoinGecko `/global` + `/coins/markets` dan posisi derivatif Hyperliquid langsung ke upstream memakai IP pengunjung (CORS terbuka, tidak diblokir ISP Indonesia seperti Binance).
 - Auto-journal/daily-summary (Deno): default melalui `/api/yahoo` agar snapshot candle sama dengan web; override via `YAHOO_PROXY_BASE`.
 - Asset-discovery (Deno): default melalui `/api/yahoo` dan `/api/binance`; override via `DISCOVERY_PROXY_BASE`; proxy Binance dipertahankan untuk cron harian bervolume rendah.
 - Konsekuensi: rate limit upstream produksi terutama dipicu robot cron via proxy; browser direct memakai kuota per pengunjung; cache proxy fresh/stale/error menahan spam request.
@@ -108,7 +108,7 @@ flowchart LR
 
 ### 5. Market path
 
-- Browser: Yahoo through the `/api/yahoo` proxy (crumb/cookie gating only the proxy can perform); CoinGecko `/global` + `/coins/markets` and Binance derivatives direct to upstream on visitor IP so quotas stay per-visitor and shared-IP 429s stay avoided.
+- Browser: Yahoo through the `/api/yahoo` proxy (crumb/cookie gating only the proxy can perform); CoinGecko `/global` + `/coins/markets` and Hyperliquid derivatives positioning direct to upstream on visitor IP (CORS-open, not blocked by Indonesian ISPs the way Binance is).
 - Auto-journal/daily-summary (Deno): default through `/api/yahoo` so candle snapshots match the web; override via `YAHOO_PROXY_BASE`.
 - Asset-discovery (Deno): default through `/api/yahoo` and `/api/binance`; override via `DISCOVERY_PROXY_BASE`; the Binance proxy remains for the low-volume daily cron.
 - Consequence: production upstream rate limits come mainly from cron robots via proxy; direct browser calls use per-visitor quota; fresh/stale/error proxy caches contain request spam.

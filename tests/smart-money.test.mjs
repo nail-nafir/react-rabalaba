@@ -28,18 +28,41 @@ test.after(async () => {
   }
 });
 
-test("yahooToBinancePerp maps USD crypto, handles 1000x, rejects non-crypto", async () => {
-  const { yahooToBinancePerp } = await loadModule("/src/services/api/binance.ts");
-  assert.equal(yahooToBinancePerp("BTC-USD"), "BTCUSDT");
-  assert.equal(yahooToBinancePerp("SOL-USD"), "SOLUSDT");
-  assert.equal(yahooToBinancePerp("PEPE-USD"), "1000PEPEUSDT");
+test("yahooToHyperliquidCoin maps USD crypto, handles k-contracts, rejects non-crypto", async () => {
+  const { yahooToHyperliquidCoin } = await loadModule("/src/services/api/hyperliquid.ts");
+  assert.equal(yahooToHyperliquidCoin("BTC-USD"), "BTC");
+  assert.equal(yahooToHyperliquidCoin("SOL-USD"), "SOL");
+  assert.equal(yahooToHyperliquidCoin("PEPE-USD"), "kPEPE");
   // Yahoo's numeric collision suffix is dropped; short real digits stay.
-  assert.equal(yahooToBinancePerp("PEPE24478-USD"), "1000PEPEUSDT");
-  assert.equal(yahooToBinancePerp("HYPE32196-USD"), "HYPEUSDT");
-  assert.equal(yahooToBinancePerp("S32684-USD"), "SUSDT");
-  assert.equal(yahooToBinancePerp("C98-USD"), "C98USDT");
-  assert.equal(yahooToBinancePerp("AAPL"), null);
-  assert.equal(yahooToBinancePerp("EURUSD=X"), null);
+  assert.equal(yahooToHyperliquidCoin("PEPE24478-USD"), "kPEPE");
+  assert.equal(yahooToHyperliquidCoin("HYPE32196-USD"), "HYPE");
+  assert.equal(yahooToHyperliquidCoin("S32684-USD"), "S");
+  assert.equal(yahooToHyperliquidCoin("C98-USD"), "C98");
+  assert.equal(yahooToHyperliquidCoin("AAPL"), null);
+  assert.equal(yahooToHyperliquidCoin("EURUSD=X"), null);
+});
+
+test("fetchHyperliquidContexts keys perps by name, skips delisted, reports 8h funding", async () => {
+  const { fetchHyperliquidContexts } = await loadModule("/src/services/api/hyperliquid.ts");
+  const original = globalThis.fetch;
+  let body;
+  globalThis.fetch = async (url, init) => {
+    body = { url: String(url), payload: JSON.parse(init.body) };
+    return Response.json([
+      { universe: [{ name: "BTC" }, { name: "MATIC", isDelisted: true }, { name: "kPEPE" }] },
+      [{ funding: "0.0000125", openInterest: "43011.9" }, { funding: "0.01", openInterest: "1" }, { funding: "x" }],
+    ]);
+  };
+  try {
+    const contexts = await fetchHyperliquidContexts();
+    assert.deepEqual(body, { url: "https://api.hyperliquid.xyz/info", payload: { type: "metaAndAssetCtxs" } });
+    assert.deepEqual(Object.keys(contexts), ["BTC", "kPEPE"]);
+    assert.ok(Math.abs(contexts.BTC.fundingRate - 0.0001) < 1e-12, "hourly 0.00125% reads as 0.01% per 8h");
+    assert.equal(contexts.BTC.openInterest, 43011.9);
+    assert.deepEqual(contexts.kPEPE, {}, "unreadable numbers stay absent, never zero");
+  } finally {
+    globalThis.fetch = original;
+  }
 });
 
 test("derivePositioning: OI↑price↑ = new longs (bullish positioning)", async () => {

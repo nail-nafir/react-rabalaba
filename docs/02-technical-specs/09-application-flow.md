@@ -127,7 +127,7 @@ Dialog aset `?symbol=` (`src/features/trading-plan/components/asset-detail-dialo
 |---|---|---|---|
 | Data aset | `asset-detail-dialog.tsx` | `useMarketData([simbol])` | RQ `asset-data` (biasanya sudah ada) |
 | Fundamental saham | `src/services/queries/use-fundamentals.ts` | `/api/yahoo/v10/finance/quoteSummary` (cache CF 6 jam) | RQ `["fundamentals", simbol]` (1 hari) |
-| Smart money kripto | `src/services/queries/use-smart-money.ts` → `src/services/api/binance.ts` | Langsung ke `fapi.binance.com`: premiumIndex, openInterestHist, globalLongShortAccountRatio | RQ `["smart-money", simbol]` (30 menit) |
+| Smart money kripto | `src/services/queries/use-smart-money.ts` → `src/services/api/hyperliquid.ts` | Langsung ke `api.hyperliquid.xyz/info` (`metaAndAssetCtxs`, satu panggilan untuk semua perp): funding (disetarakan 8 jam) dan open interest. Binance diblokir DNS ISP Indonesia dan menolak proxy Cloudflare | RQ `["smart-money", "hyperliquid"]` (30 menit) |
 | Backtest | `src/features/trading-plan/hooks/use-asset-backtest.ts` | Web Worker `backtest.worker.ts` → `runBacktest` (exit scaleOut) | RQ `["asset-backtest", simbol, timeframe, dataUpdatedAt]` |
 | Bagikan setup | `src/features/trading-plan/hooks/use-share-setup.ts` | Canvas (`share-card.ts`), unduh atau share sistem | File gambar di perangkat user |
 | Tanya Sensei | `asset-detail-dialog.tsx` | `dispatch` konteks riset | Redux `ui.activeResearchContext` |
@@ -404,7 +404,7 @@ Asset dialog `?symbol=` (`src/features/trading-plan/components/asset-detail-dial
 |---|---|---|---|
 | Asset data | `asset-detail-dialog.tsx` | `useMarketData([symbol])` | RQ `asset-data` (usually already cached) |
 | Stock fundamentals | `src/services/queries/use-fundamentals.ts` | `/api/yahoo/v10/finance/quoteSummary` (CF cache 6 h) | RQ `["fundamentals", symbol]` (1 day) |
-| Crypto smart money | `src/services/queries/use-smart-money.ts` → `src/services/api/binance.ts` | Direct to `fapi.binance.com`: premiumIndex, openInterestHist, globalLongShortAccountRatio | RQ `["smart-money", symbol]` (30 min) |
+| Crypto smart money | `src/services/queries/use-smart-money.ts` → `src/services/api/hyperliquid.ts` | Direct to `api.hyperliquid.xyz/info` (`metaAndAssetCtxs`, one call for every perp): funding (8-hour equivalent) and open interest. Indonesian ISPs block Binance by DNS and Binance refuses the Cloudflare proxy | RQ `["smart-money", "hyperliquid"]` (30 min) |
 | Backtest | `src/features/trading-plan/hooks/use-asset-backtest.ts` | Web Worker `backtest.worker.ts` → `runBacktest` (scaleOut exit) | RQ `["asset-backtest", symbol, timeframe, dataUpdatedAt]` |
 | Share setup | `src/features/trading-plan/hooks/use-share-setup.ts` | Canvas (`share-card.ts`), download or system share | Image file on the user device |
 | Ask Sensei | `asset-detail-dialog.tsx` | `dispatch` research context | Redux `ui.activeResearchContext` |

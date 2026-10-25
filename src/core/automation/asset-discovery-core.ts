@@ -144,8 +144,7 @@ const WRAPPED_BASES = new Set([
 const PERP_MULTIPLIERS = ["1000000", "10000", "1000", "1M"];
 
 /**
- * Reverse of binance.ts `yahooToBinancePerp`: Binance USDT-M perp symbol →
- * bare base. Null for non-USDT pairs and dated delivery contracts
+ * Binance USDT-M perp symbol (e.g. 1000PEPEUSDT) → bare base. Null for non-USDT pairs and dated delivery contracts
  * ("BTCUSDT_260327") — those are not spot-equivalent candidates.
  */
 export function binancePerpBase(perpSymbol: string): string | null {

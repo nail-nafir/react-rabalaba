@@ -1201,7 +1201,7 @@ function AssetDetailDialogContent({
                 </Card>
               )}
 
-              {/* Smart money: derivatives positioning (Binance), with an
+              {/* Smart money: derivatives positioning (Hyperliquid), with an
                     unavailable-feed fallback. One conditional unit, kept at the
                     bottom of the supporting evidence. */}
               {outlook.signal !== "neutral" &&
