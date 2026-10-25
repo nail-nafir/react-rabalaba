@@ -10,7 +10,11 @@ import {
   type ExitReason,
   type PnlFilter,
 } from "@/constants/taxonomy/status";
-import { ENGINE_VERSION, SCALE_OUT_FRACTIONS } from "@/constants/signals";
+import {
+  ENGINE_VERSION,
+  RUNNER_TP1_FRACTION,
+  SCALE_OUT_FRACTIONS,
+} from "@/constants/signals";
 import type { MarketRegime, TrendDirection } from "@/types/market";
 
 // Re-export the followed-trade status taxonomy so existing imports of these
@@ -121,6 +125,12 @@ export function scaleOutLegs(trade: ScaleOutFields): number {
   );
 }
 
+/** Fractions banked at TP1, TP2, …: the runner banks only TP1, engine-v7 its
+ *  three scale-out legs. */
+export function scaleOutFractions(runner: boolean): readonly number[] {
+  return runner ? [RUNNER_TP1_FRACTION] : SCALE_OUT_FRACTIONS;
+}
+
 /** Direction-aware floating/realized P&L. risk = |entry - initial stop|.
  *  engine-v7+ blends the banked TP legs with the remainder at `price`. Float
  *  noise below 1e-9 of entry snaps to 0 so breakeven stays breakeven. */
@@ -133,11 +143,12 @@ export function computePnl(
   const direction = signal === "long" ? 1 : -1;
   const risk = Math.abs(entryPrice - stopLoss);
   const legs = scaleOutLegs(trade);
+  const fractions = scaleOutFractions(isRunnerTrade(trade));
   let move = 0;
   let remaining = 1;
   for (let i = 0; i < legs; i++) {
-    move += SCALE_OUT_FRACTIONS[i] * direction * (trade.takeProfits![i] - entryPrice);
-    remaining -= SCALE_OUT_FRACTIONS[i];
+    move += fractions[i] * direction * (trade.takeProfits![i] - entryPrice);
+    remaining -= fractions[i];
   }
   move += remaining * direction * (price - entryPrice);
   if (Math.abs(move) <= entryPrice * 1e-9) move = 0;
@@ -151,16 +162,15 @@ export function computePnl(
 export function countTakeProfitsAtPrice(
   trade: Pick<FollowedTrade, "signal" | "takeProfits">,
   price: number | undefined,
+  /** A runner passes its highest rung to keep counting past TP3. */
+  max = trade.takeProfits.length,
 ): number {
   if (price == null || !Number.isFinite(price)) return 0;
   let reached = 0;
-  for (let i = 0; i < trade.takeProfits.length; i++) {
-    const hit =
-      trade.signal === "long"
-        ? price >= trade.takeProfits[i]
-        : price <= trade.takeProfits[i];
-    if (!hit) break;
-    reached = i + 1;
+  while (reached < max) {
+    const level = ladderPrice(trade.takeProfits, reached + 1);
+    if (!(trade.signal === "long" ? price >= level : price <= level)) break;
+    reached++;
   }
   return reached;
 }
@@ -475,7 +485,8 @@ export function evaluateFollow(
 export interface FollowProgress {
   /** Position state — open vs done. Always the server's source of truth. */
   lifecycle: LifecycleStatus;
-  /** TP levels touched (0..tpTotal); live-tracked for running trades. */
+  /** TP levels touched (0..tpTotal, past it for a runner); live-tracked for
+   *  running trades. */
   tpReached: number;
   /** Highest ladder rung touched, unclamped: an engine-v8 runner keeps
    *  counting past the stored targets (TP4, TP5, …). */
@@ -484,6 +495,8 @@ export interface FollowProgress {
    *  as engine-v7 scale-out legs, whichever is higher. */
   tpSecured: number;
   tpTotal: number;
+  /** engine-v8+ runner: no final TP, so labels read "TP n", not "TP n/total". */
+  runner: boolean;
   /** Closed via a price stop (initial, entry, or progressive). */
   slHit: boolean;
   /** Authoritative v4 reason, or a legacy fallback derived from old fields. */
@@ -510,6 +523,7 @@ export function deriveFollowProgress(
   }[],
 ): FollowProgress {
   const tpTotal = trade.takeProfits.length;
+  const runner = isRunnerTrade(trade);
   if (trade.status !== "open") {
     const closedTp = /^tp([123])$/.exec(trade.status);
     const exitReason = resolveExitReason(trade);
@@ -521,7 +535,11 @@ export function deriveFollowProgress(
           : 0;
     const tpSecured = Math.max(
       typeof trade.closePrice === "number" && Number.isFinite(trade.closePrice)
-        ? countTakeProfitsAtPrice(trade, trade.closePrice)
+        ? countTakeProfitsAtPrice(
+            trade,
+            trade.closePrice,
+            runner ? trade.highestTpReached : undefined,
+          )
         : fallbackSecured,
       scaleOutLegs(trade),
     );
@@ -531,6 +549,7 @@ export function deriveFollowProgress(
       rungReached: trade.highestTpReached,
       tpSecured,
       tpTotal,
+      runner,
       slHit:
         exitReason === "initial_stop" ||
         exitReason === "breakeven_stop" ||
@@ -553,11 +572,11 @@ export function deriveFollowProgress(
   const rungReached = Math.max(trade.highestTpReached, live.highestTpReached);
   return {
     lifecycle: "open",
-    // A runner past TP3 keeps counting rungs; the badge reads "TP 3/3".
-    tpReached: Math.min(tpTotal, rungReached),
+    tpReached: runner ? rungReached : Math.min(tpTotal, rungReached),
     rungReached,
     tpSecured: 0,
     tpTotal,
+    runner,
     slHit: false,
     exitReason: undefined,
   };

@@ -70,7 +70,7 @@ flowchart LR
 
 ### Backtest Dan Kalibrasi
 - Backtest single posisi, entry open bar berikut, tanpa lookahead.
-- Mode default progresif dengan TP1 ke entry dan TP2 ke TP1; scaleOut mereplikasi v7 (50/30/20); dialog memakai runner v8 (50% di TP1, stop `runnerStopRung` dua anak tangga di belakang, anak tangga `ladderPrice` tiap 1R setelah TP3, tanpa target akhir).
+- Mode default progresif dengan TP1 ke entry dan TP2 ke TP1; scaleOut mereplikasi v7 (50/30/20); dialog memakai runner v8 (25% di TP1 lewat `RUNNER_TP1_FRACTION`, stop `runnerStopRung` dua anak tangga di belakang, anak tangga `ladderPrice` tiap 1R setelah TP3, tanpa target akhir).
 - Biaya per sisi `TRADE_COSTS`: kripto 0,10%, saham US 0,02%, saham ID 0,20%, komoditas 0,02%, forex 0,01%.
 - Kalibrasi memakai `MIN_CALIBRATION_SAMPLE=30`; di bawah itu null.
 
@@ -149,7 +149,7 @@ flowchart LR
 
 ### Backtest And Calibration
 - Backtest uses single position, next-bar open entry, no lookahead.
-- Default progressive mode moves TP1 to entry and TP2 to TP1; scaleOut replicates v7 (50/30/20); the dialog uses the v8 runner (50% at TP1, `runnerStopRung` two rungs behind, `ladderPrice` rungs every 1R past TP3, no final target).
+- Default progressive mode moves TP1 to entry and TP2 to TP1; scaleOut replicates v7 (50/30/20); the dialog uses the v8 runner (25% at TP1 via `RUNNER_TP1_FRACTION`, `runnerStopRung` two rungs behind, `ladderPrice` rungs every 1R past TP3, no final target).
 - Per-side `TRADE_COSTS`: crypto 0.10%, US stocks 0.02%, ID stocks 0.20%, commodities 0.02%, forex 0.01%.
 - Calibration uses `MIN_CALIBRATION_SAMPLE=30`; below that returns null.
 

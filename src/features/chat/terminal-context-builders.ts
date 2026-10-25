@@ -163,6 +163,7 @@ export function buildTradeResearchContext({
         tpReached: progress.tpReached,
         tpSecured: progress.tpSecured,
         tpTotal: progress.tpTotal,
+        runner: progress.runner,
         slHit: progress.slHit,
         exitReason: progress.exitReason,
       },

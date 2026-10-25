@@ -17,7 +17,11 @@ import {
   HIGHER_TIMEFRAME_FACTOR,
   type TimeframePresetKey,
 } from "@/constants/timeframes";
-import { SCALE_OUT_FRACTIONS, TRADE_COSTS } from "@/constants/signals";
+import {
+  RUNNER_TP1_FRACTION,
+  SCALE_OUT_FRACTIONS,
+  TRADE_COSTS,
+} from "@/constants/signals";
 import {
   ladderPrice,
   runnerStopRung,
@@ -30,7 +34,7 @@ import {
  *   later TP moves it one target behind, the final target exits (pre-v7).
  * - "scaleOut": engine-v7 — SCALE_OUT_FRACTIONS fill at TP1/TP2/TP3 while the
  *   stop ratchets like "progressive".
- * - "runner": engine-v8 production — the first fraction fills at TP1, the rest
+ * - "runner": engine-v8 production — RUNNER_TP1_FRACTION fills at TP1, the rest
  *   rides the open-ended 1R ladder until its stop (`runnerStopRung`) exits.
  */
 export type ExitMode = "progressive" | "scaleOut" | "runner";
@@ -257,7 +261,7 @@ function stepBar(
     while (reached(ladderPrice(trade.ladder, trade.nextLeg + 1))) {
       trade.nextLeg += 1;
       if (trade.nextLeg === 1) {
-        bankLeg(trade, trade.legs[0].price, SCALE_OUT_FRACTIONS[0]);
+        bankLeg(trade, trade.legs[0].price, RUNNER_TP1_FRACTION);
       }
     }
     if (trade.nextLeg > previousLeg) {

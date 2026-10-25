@@ -830,7 +830,7 @@ test("production and backtest agree on an engine-v8 runner stopped behind a virt
   assert.equal(result.exitReason, production.exitReason);
   assert.equal(result.exitReason, "progressive_stop");
   const gross = computePnl({ ...trade, highestTpReached: production.highestTpReached }, production.closePrice).r;
-  assert.ok(Math.abs(gross - 2) < 1e-9, `50% @104.5 + 50% @107.5 = 2R, got ${gross}`);
+  assert.ok(Math.abs(gross - 2.25) < 1e-9, `25% @104.5 + 75% @107.5 = 2.25R, got ${gross}`);
   assert.ok(Math.abs(result.grossR - gross) < 1e-9);
 });
 

@@ -129,7 +129,7 @@ Server memeriksa syarat berikut sebelum mencatat trade baru:
 ### 5. Setup tetap dan SL progresif
 
 - SL awal sebagai bagian setup tetap dan denominator R. **Engine v8 (runner tangga):** SL aktif sebelum TP1 = SL awal; setelah TP1 dan TP2 = entry; setelah TP3 = TP1; setiap anak tangga berikutnya menaikkan SL satu anak tangga (selalu dua anak tangga di belakang level tertinggi); tanpa exit final, posisi selesai hanya oleh SL aktif atau reversal.
-- **Partial TP engine v8:** 50% posisi terjual di TP1 (`SCALE_OUT_FRACTIONS[0]`), sisa 50% menjadi runner. Anak tangga setelah TP3 (TP4, TP5, …) dihitung dari jarak TP2 − TP1 (1R) tanpa kolom DB baru; `highest_tp_reached` mencatat anak tangga tertinggi dan bisa melebihi 3.
+- **Partial TP engine v8:** 25% posisi terjual di TP1 (`RUNNER_TP1_FRACTION`), sisa 75% menjadi runner. Anak tangga setelah TP3 (TP4, TP5, …) dihitung dari jarak TP2 − TP1 (1R) tanpa kolom DB baru; `highest_tp_reached` mencatat anak tangga tertinggi dan bisa melebihi 3.
 - **Engine v7** (trade lama yang masih terbuka tetap memakai aturannya): 50% di TP1, 30% di TP2, 20% di TP3 atau SL aktif; SL setelah TP2 = TP1; TP3 menutup sisa posisi. Trade sebelum v7 tanpa penjualan sebagian.
 - Mekanik progressive exit bergerak monoton dan tidak pernah mundur. Trade yang lebih tua dari jendela 60 hari direplay ulang dari candle entry (cron mengambil riwayat 1 jam sejak entry), jadi SL yang sudah naik tidak hilang.
 - Contoh mekanik LONG engine v8 (ILUSTRASI, bukan sinyal real): entry 50, TP 100/200/300, SL awal 20 (risiko 30 per unit), langkah tangga 100.
@@ -138,17 +138,17 @@ Server memeriksa syarat berikut sebelum mencatat trade baru:
 |---|---|---|
 | Entry tercatat di 50 | Entry 50, SL awal 20, TP 100/200/300 | SL aktif 20 |
 | Harga naik ke 80; browser dibuka ulang | Tetap sama | SL aktif 20; belum ada exit |
-| TP1 100 tersentuh | Tetap sama | 50% terjual di 100; SL aktif naik ke 50 |
-| Setelah TP1 harga kembali ke 50 | Tetap sama untuk audit | Sisa 50% tutup di 50; hasil +25 per unit (+0,83R) sebelum biaya; exit `breakeven_stop`, tercatat profit |
+| TP1 100 tersentuh | Tetap sama | 25% terjual di 100; SL aktif naik ke 50 |
+| Setelah TP1 harga kembali ke 50 | Tetap sama untuk audit | Sisa 75% tutup di 50; hasil +12,5 per unit (+0,42R) sebelum biaya; exit `breakeven_stop`, tercatat profit |
 | TP2 200 tersentuh | Tetap sama | Checkpoint; SL aktif tetap 50 |
 | TP3 300 tersentuh | Tetap sama | Tidak ada exit; SL aktif naik ke 100 (TP1) |
-| Setelah TP3 harga kembali ke 100 | Tetap sama untuk audit | Sisa 50% tutup di 100; hasil +50 per unit (+1,67R); exit `progressive_stop` |
-| Harga lanjut ke 500 (TP5 virtual) lalu turun ke 300 | Tetap sama untuk audit | SL aktif 300 (TP3); sisa 50% tutup di 300; hasil +150 per unit (+5R); exit `progressive_stop` |
+| Setelah TP3 harga kembali ke 100 | Tetap sama untuk audit | Sisa 75% tutup di 100; hasil +50 per unit (+1,67R); exit `progressive_stop` |
+| Harga lanjut ke 500 (TP5 virtual) lalu turun ke 300 | Tetap sama untuk audit | SL aktif 300 (TP3); sisa 75% tutup di 300; hasil +200 per unit (+6,67R); exit `progressive_stop` |
 
-- Contoh SHORT engine v8 (ILUSTRASI, bukan sinyal real): entry 100, SL awal 108, R:R 1,5, TP 88/80/72; TP1 88 memindahkan SL aktif ke 100; TP2 80 hanya checkpoint; TP3 72 memindahkan SL ke 88; TP4 virtual 64 memindahkan SL ke 80; rebound ke 80 setelah TP4 menghasilkan `0,5×12 + 0,5×20 = 16` per unit atau `16/8 = 2R` sebelum biaya.
-- Gross R LONG `(exit − entry) / |entry − SL awal|`; SHORT `(entry − exit) / |entry − SL awal|`; engine v8 menjumlahkan 50% di TP1 dengan sisa posisi di exit, engine v7 menjumlahkan leg 50/30 yang sudah terjual; denominator tidak mengecil saat SL aktif bergerak. Satu sumber hitung: `computePnl` di `src/core/trade/follow-trade-model.ts` (SQL win rate publik memakai rumus yang sama).
-- Dialog market menampilkan SL awal; perjalanan SL aktif dan milestone mengikuti jurnal. Badge trade berjalan dibatasi "TP 3/3"; trade tertutup yang sempat lebih tinggi menampilkan "Sempat TPn".
-- Hasil impas dikecualikan dari win rate publik; metrik all-time memakai `win / (win + loss)`. Impas memakai toleransi 1e-9 dari harga entry agar sisa pembulatan float tidak terbaca untung atau rugi; pada v7 dan v8, SL di entry setelah TP1 tetap profit karena 50% posisi sudah terkunci.
+- Contoh SHORT engine v8 (ILUSTRASI, bukan sinyal real): entry 100, SL awal 108, R:R 1,5, TP 88/80/72; TP1 88 memindahkan SL aktif ke 100; TP2 80 hanya checkpoint; TP3 72 memindahkan SL ke 88; TP4 virtual 64 memindahkan SL ke 80; rebound ke 80 setelah TP4 menghasilkan `0,25×12 + 0,75×20 = 18` per unit atau `18/8 = 2,25R` sebelum biaya.
+- Gross R LONG `(exit − entry) / |entry − SL awal|`; SHORT `(entry − exit) / |entry − SL awal|`; engine v8 menjumlahkan 25% di TP1 dengan sisa 75% di exit, engine v7 menjumlahkan leg 50/30 yang sudah terjual; denominator tidak mengecil saat SL aktif bergerak. Satu sumber hitung: `computePnl` di `src/core/trade/follow-trade-model.ts` (SQL win rate publik memakai rumus yang sama).
+- Dialog market menampilkan SL awal; perjalanan SL aktif dan milestone mengikuti jurnal. Badge engine v8 (runner) menulis "TPn" (tanpa spasi) tanpa pembagi karena tidak ada TP akhir: trade berjalan ikut anak tangga tertinggi (bisa TP4, TP5, …), trade tertutup menulis anak tangga yang aman di harga close, plus "Sempat TPn" bila puncaknya lebih tinggi; Discord menulis hal yang sama dengan baris `SEMPAT`. Engine v7 tetap "TPx/3".
+- Hasil impas dikecualikan dari win rate publik; metrik all-time memakai `win / (win + loss)`. Impas memakai toleransi 1e-9 dari harga entry agar sisa pembulatan float tidak terbaca untung atau rugi; pada v7 dan v8, SL di entry setelah TP1 tetap profit karena porsi TP1 sudah terkunci (50% di v7, 25% di v8).
 
 ### 6. Wick, candle ambigu, dan gap
 
@@ -341,7 +341,7 @@ Before recording a trade, the server checks:
 ### 5. Fixed setup and progressive SL
 
 - Initial SL stays fixed as the R denominator. **Engine v8 (ladder runner):** active SL before TP1 is the initial SL; after TP1 and TP2 it is entry; after TP3 it is TP1; each later rung raises it one rung (always two rungs behind the highest level reached); there is no final exit, so the position ends only at the active SL or a reversal.
-- **Engine v8 partial take profit:** 50% of the position sells at TP1 (`SCALE_OUT_FRACTIONS[0]`) and the other 50% becomes the runner. Rungs past TP3 (TP4, TP5, …) use the TP2 − TP1 spacing (1R) with no new DB column; `highest_tp_reached` records the highest rung and can exceed 3.
+- **Engine v8 partial take profit:** 25% of the position sells at TP1 (`RUNNER_TP1_FRACTION`) and the other 75% becomes the runner. Rungs past TP3 (TP4, TP5, …) use the TP2 − TP1 spacing (1R) with no new DB column; `highest_tp_reached` records the highest rung and can exceed 3.
 - **Engine v7** (open legacy trades keep their own rules): 50% at TP1, 30% at TP2, 20% at TP3 or the active SL; SL after TP2 is TP1; TP3 closes the remaining position. Trades before v7 sell no fraction.
 - Progressive exit moves monotonically and never steps back. Trades older than the 60-day window replay from their entry candle (the cron fetches 1h history since entry), so a raised SL is never lost.
 - Illustrative engine v8 LONG mechanics (ILLUSTRATION, not a real signal): entry 50, TPs 100/200/300, initial SL 20 (30 risk per unit), ladder step 100.
@@ -350,17 +350,17 @@ Before recording a trade, the server checks:
 |---|---|---|
 | Entry recorded at 50 | Entry 50, initial SL 20, TPs 100/200/300 | Active SL 20 |
 | Price reaches 80; browser reopens | Unchanged | Active SL 20; no exit |
-| TP1 at 100 touched | Unchanged | 50% sells at 100; active SL moves to 50 |
-| Price returns to 50 after TP1 | Retained for audit | Remaining 50% exits at 50; +25 per unit (+0.83R) before costs; `breakeven_stop`, recorded as profit |
+| TP1 at 100 touched | Unchanged | 25% sells at 100; active SL moves to 50 |
+| Price returns to 50 after TP1 | Retained for audit | Remaining 75% exits at 50; +12.5 per unit (+0.42R) before costs; `breakeven_stop`, recorded as profit |
 | TP2 at 200 touched | Unchanged | Checkpoint; active SL stays at 50 |
 | TP3 at 300 touched | Unchanged | No exit; active SL moves to 100 (TP1) |
-| Price returns to 100 after TP3 | Retained for audit | Remaining 50% exits at 100; +50 per unit (+1.67R); `progressive_stop` |
-| Price runs to 500 (virtual TP5), then falls to 300 | Retained for audit | Active SL 300 (TP3); remaining 50% exits at 300; +150 per unit (+5R); `progressive_stop` |
+| Price returns to 100 after TP3 | Retained for audit | Remaining 75% exits at 100; +50 per unit (+1.67R); `progressive_stop` |
+| Price runs to 500 (virtual TP5), then falls to 300 | Retained for audit | Active SL 300 (TP3); remaining 75% exits at 300; +200 per unit (+6.67R); `progressive_stop` |
 
-- Engine v8 SHORT (ILLUSTRATION, not a real signal): entry 100, initial SL 108, R:R 1.5, TPs 88/80/72; TP1 at 88 moves active SL to 100; TP2 at 80 is only a checkpoint; TP3 at 72 moves it to 88; virtual TP4 at 64 moves it to 80; a rebound to 80 after TP4 yields `0.5×12 + 0.5×20 = 16` per unit or `16/8 = 2R` before costs.
-- Gross R is `(exit − entry) / |entry − initial SL|` for LONG and `(entry − exit) / |entry − initial SL|` for SHORT; engine v8 adds the 50% sold at TP1 to the remaining position at exit, engine v7 adds its sold 50/30 legs; the denominator never shrinks as active SL moves. One calculation source: `computePnl` in `src/core/trade/follow-trade-model.ts` (the public win-rate SQL mirrors it).
-- The market dialog shows initial SL; the journal tracks active-stop progression and milestones. An open trade badge caps at "TP 3/3"; a closed trade that climbed higher shows "Reached TPn".
-- Breakeven results stay excluded from the public win rate; the all-time metric uses `wins / (wins + losses)`. Breakeven uses a 1e-9-of-entry tolerance so float rounding never reads as profit or loss; in v7 and v8 an entry stop after TP1 stays a profit because 50% is already banked.
+- Engine v8 SHORT (ILLUSTRATION, not a real signal): entry 100, initial SL 108, R:R 1.5, TPs 88/80/72; TP1 at 88 moves active SL to 100; TP2 at 80 is only a checkpoint; TP3 at 72 moves it to 88; virtual TP4 at 64 moves it to 80; a rebound to 80 after TP4 yields `0.25×12 + 0.75×20 = 18` per unit or `18/8 = 2.25R` before costs.
+- Gross R is `(exit − entry) / |entry − initial SL|` for LONG and `(entry − exit) / |entry − initial SL|` for SHORT; engine v8 adds the 25% sold at TP1 to the remaining 75% at exit, engine v7 adds its sold 50/30 legs; the denominator never shrinks as active SL moves. One calculation source: `computePnl` in `src/core/trade/follow-trade-model.ts` (the public win-rate SQL mirrors it).
+- The market dialog shows initial SL; the journal tracks active-stop progression and milestones. Engine v8 (runner) badges read "TPn" (no space) with no denominator since there is no final TP: an open trade follows its highest rung (TP4, TP5, …), a closed trade shows the rung secured at the close price, plus "Reached TPn" when it peaked higher; Discord says the same with a `SEMPAT` line. Engine v7 keeps "TPx/3".
+- Breakeven results stay excluded from the public win rate; the all-time metric uses `wins / (wins + losses)`. Breakeven uses a 1e-9-of-entry tolerance so float rounding never reads as profit or loss; in v7 and v8 an entry stop after TP1 stays a profit because the TP1 share is already banked (50% in v7, 25% in v8).
 
 ### 6. Wicks, ambiguous candles, and gaps
 

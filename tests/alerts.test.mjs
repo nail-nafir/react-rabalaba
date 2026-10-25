@@ -185,7 +185,7 @@ test("alerts preserve exact protected-stop and reversal outcomes", async () => {
   assert.ok(msg.includes("↳ REVERSED PROFIT: `@1.59` `(+8.4%)`"));
   assert.ok(msg.includes("↳ SEMPAT: `TP2`"));
   assert.ok(msg.includes("↳ BE: `@100` `(0%)`"));
-  assert.ok(msg.includes("↳ TP 1/3: `@110` `(+10%)`"));
+  assert.ok(msg.includes("↳ TP1/3: `@110` `(+10%)`"));
 });
 
 test("formatAlertBatchesForDiscord renders signal + outcome sections", async () => {
@@ -205,7 +205,7 @@ test("formatAlertBatchesForDiscord renders signal + outcome sections", async () 
   // Each outcome carries the realized P&L line then a DURATION line.
   assert.ok(
     msg.includes(
-      "🎯 **EIGEN-USD** • LONG • A\n↳ TP 1/1: `@0.28` `(+12%)`\n↳ DURATION: `1 HARI 9 JAM`",
+      "🎯 **EIGEN-USD** • LONG • A\n↳ TP1/1: `@0.28` `(+12%)`\n↳ DURATION: `1 HARI 9 JAM`",
     ),
   );
   assert.ok(
@@ -360,6 +360,8 @@ test("checkpoint: an engine-v8 runner keeps its stop at TP2 and prices virtual r
     tp2,
   );
   assert.equal(tp2.includes("PARTIAL"), false, "TP2 banks nothing for the runner");
+  const tp1 = renderCheckpoints(module, [{ ...CHECKPOINT, runner: true }]);
+  assert.ok(tp1.includes("↳ PARTIAL: `TP1 25%`"), tp1);
   const tp4 = renderCheckpoints(module, [
     { ...CHECKPOINT, highest_tp_reached: 4, from_tp_reached: 3, stop_loss: 104, stop_rung: 2, stop_moved: true },
   ]);
@@ -406,6 +408,38 @@ test("sections render SINYAL, then CHECKPOINT, then HASIL", async () => {
   assert.deepEqual([...order].sort((a, b) => a - b), order);
 });
 
+test("v8 runner outcomes read TP n and name a higher peak as SEMPAT", async () => {
+  const { buildAutoJournalAlerts, formatAlertBatchesForDiscord } =
+    await loadModule(ALERTS);
+  const [{ content: msg }] = formatAlertBatchesForDiscord(
+    buildAutoJournalAlerts({
+      inserts: [],
+      closures: [
+        {
+          id: "runner",
+          symbol: "SOL-USD",
+          signal: "long",
+          grade: "A",
+          status: "sl",
+          close_price: 140,
+          closed_at: "2026-10-01T00:00:00Z",
+          highest_tp_reached: 6,
+          secured_tp_level: 4,
+          tp_total: 3,
+          exit_reason: "progressive_stop",
+          pnl_pct: 33,
+          partial_legs: 1,
+          runner: true,
+        },
+      ],
+    }),
+  );
+  assert.ok(
+    msg.includes("🛡️ **SOL-USD** • LONG • A\n↳ TP4: `@140` `(+33%)`\n↳ PARTIAL: `TP1 25%`\n↳ SEMPAT: `TP6`"),
+    msg,
+  );
+});
+
 test("v7 outcomes name the banked legs as PARTIAL instead of SEMPAT", async () => {
   const { buildAutoJournalAlerts, formatAlertBatchesForDiscord } =
     await loadModule(ALERTS);
@@ -447,12 +481,12 @@ test("v7 outcomes name the banked legs as PARTIAL instead of SEMPAT", async () =
   );
   assert.ok(
     msg.includes(
-      "🛡️ **SOL-USD** • LONG • A\n↳ TP 1/3: `@100` `(+1%)`\n↳ PARTIAL: `TP1 50%`",
+      "🛡️ **SOL-USD** • LONG • A\n↳ TP1/3: `@100` `(+1%)`\n↳ PARTIAL: `TP1 50%`",
     ),
   );
   assert.ok(
     msg.includes(
-      "🎯 **SOL-USD** • LONG • A\n↳ TP 3/3: `@106` `(+3.4%)`\n↳ PARTIAL: `TP1 50% + TP2 30%`",
+      "🎯 **SOL-USD** • LONG • A\n↳ TP3/3: `@106` `(+3.4%)`\n↳ PARTIAL: `TP1 50% + TP2 30%`",
     ),
   );
   assert.equal(msg.includes("SEMPAT"), false);

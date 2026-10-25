@@ -769,8 +769,9 @@ test("trade outcome labels show realized result instead of active-stop internals
   const { tradeOutcomeLabel } = await loadModule(OUTCOME);
   const t = (key, values = {}) => {
     if (key === "journal.tp_progress") {
-      return `TP ${values.reached}/${values.total}`;
+      return `TP${values.reached}/${values.total}`;
     }
+    if (key === "journal.tp_level") return `TP${values.level}`;
     return {
       "journal.outcome_initial_stop": "SL",
       "journal.outcome_breakeven": "BE",
@@ -779,13 +780,14 @@ test("trade outcome labels show realized result instead of active-stop internals
     }[key];
   };
 
-  assert.equal(tradeOutcomeLabel(t, "progressive_stop", 1, 3, "profit"), "TP 1/3");
+  assert.equal(tradeOutcomeLabel(t, "progressive_stop", 1, 3, "profit"), "TP1/3");
   assert.equal(tradeOutcomeLabel(t, "breakeven_stop", 0, 3, "flat"), "BE");
   assert.equal(tradeOutcomeLabel(t, "progressive_stop", 0, 3, "loss"), "SL");
-  assert.equal(tradeOutcomeLabel(t, "final_take_profit", 3, 3, "profit"), "TP 3/3");
+  assert.equal(tradeOutcomeLabel(t, "final_take_profit", 3, 3, "profit"), "TP3/3");
+  assert.equal(tradeOutcomeLabel(t, "progressive_stop", 4, 3, "profit", true), "TP4", "a runner has no final TP");
 });
 
-test("close marker names how the position left, so a v7 TP 2/3 stop reads SL TP1", async () => {
+test("close marker names how the position left, so a v7 TP2/3 stop reads SL TP1", async () => {
   const { closeMarkerLabel } = await loadModule(OUTCOME);
   const { activeStopRung } = await loadModule(SRC);
   const v7 = { engineVersion: "engine-v7" };
@@ -832,9 +834,10 @@ test("engine-v8 runner: ladder prices, stop rungs and blended P&L", async () => 
   assert.equal(activeStopFor(v8(), 3), 120, "TP3 raises it to TP1");
   assert.equal(activeStopFor(v8(), 5), 150, "TP5 (virtual) trails at TP3");
   assert.equal(scaleOutLegs(v8({ highestTpReached: 6 })), 1, "only TP1 banks");
-  // risk 20: 50% @120 (+1R) + 50% @150 (+2.5R) = 1.75R.
-  near(computePnl(v8({ highestTpReached: 5 }), 150).r, 1.75, "runner closed at TP3");
-  near(computePnl(v8({ highestTpReached: 2 }), 100).r, 0.5, "TP1 then entry");
+  // risk 20: 25% @120 (+1R) + 75% @150 (+2.5R) = 2.125R.
+  near(computePnl(v8({ highestTpReached: 5 }), 150).r, 2.125, "runner closed at TP3");
+  near(computePnl(v8({ highestTpReached: 2 }), 100).r, 0.25, "TP1 then entry");
+  near(computePnl(longTrade({ engineVersion: "engine-v7", highestTpReached: 1 }), 100).r, 0.5, "v7 keeps 50% at TP1");
   near(computePnl(v8(), 80).r, -1, "stop before TP1");
 });
 
@@ -854,10 +857,19 @@ test("engine-v8 runner chart overlay: rungs past TP3 and the active stop", async
   assert.deepEqual(runnerLadder(v8(), 2, true), { rungs: [], stopRung: 0 }, "TP2: stop still at entry");
   assert.equal(runnerLadder(longTrade({ engineVersion: "engine-v7" }), 3, true), undefined);
 
-  // The open badge stays "TP 3/3" while the chart keeps counting rungs.
+  // An open runner keeps counting rungs past TP3; its badge reads "TP5".
   const open = deriveFollowProgress(v8({ highestTpReached: 5 }), 185);
-  assert.equal(open.tpReached, 3);
+  assert.equal(open.tpReached, 5);
   assert.equal(open.rungReached, 5);
+  assert.equal(open.runner, true);
+  // Peaked at TP6 (210), stopped at the virtual TP4 (170): secured TP4, not TP3.
+  const closed = deriveFollowProgress(
+    v8({ status: "sl", highestTpReached: 6, closePrice: 170, exitReason: "progressive_stop", closedAt: 1 }),
+    170,
+  );
+  assert.equal(closed.tpSecured, 4);
+  assert.equal(closed.tpReached, 6);
+  assert.equal(deriveFollowProgress(longTrade({ engineVersion: "engine-v7" }), 100).runner, false);
 });
 
 test("engine-v8 runner: evaluateFollow keeps climbing past TP3 and never takes a final exit", async () => {
@@ -873,7 +885,7 @@ test("engine-v8 runner: evaluateFollow keeps climbing past TP3 and never takes a
   assert.equal(stopped.exitReason, "progressive_stop");
   assert.equal(stopped.closePrice, 130, "two rungs behind TP4 is TP2");
   const progress = deriveFollowProgress(trade, 165, run.map((c) => ({ ...c, timestamp: c.timestamp / 1000 })));
-  assert.equal(progress.tpReached, 3, "the open badge caps at TP 3/3");
+  assert.equal(progress.tpReached, 4, "the open badge counts the virtual TP4");
 });
 
 test("closed trades inside the live 60d window chart the live series", async () => {

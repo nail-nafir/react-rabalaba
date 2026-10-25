@@ -611,6 +611,7 @@ export function FollowHistoryTable({
                 reached={progress.tpReached}
                 secured={progress.tpSecured}
                 total={progress.tpTotal}
+                runner={progress.runner}
                 exitReason={progress.exitReason}
                 pnlTone={pnlTone}
                 isClosed={tr.status !== "open"}

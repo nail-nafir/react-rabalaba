@@ -287,24 +287,32 @@ Deno.serve(async (req: Request) => {
   }
   const universe: string[] = universeRows.map((r) => r.symbol);
   const universeSet = new Set(universe);
+  // An open trade stays monitored after its symbol leaves the active universe
+  // (deactivated or pruned); only the universe may open new trades.
+  const monitored = new Set([
+    ...universe,
+    ...(openRows ?? [])
+      .filter((r) => !marketHoursOnly || isMarketOpen(r.asset_type))
+      .map((r) => r.symbol as string),
+  ]);
 
   // Context/benchmark symbols (BTC / IHSG+USDIDR / S&P+VIX+DXY) drive the
   // top-down de-rate so each asset is judged against its OWN index. Some are
   // already journaled (BTC, USDIDR); the rest (^JKSE, ^GSPC, ^VIX, DX-Y.NYB) are
   // CONTEXT-ONLY — fetched for the regime read but never journaled themselves.
   const contextOnly = ALL_BENCHMARK_SYMBOLS.filter(
-    (s: string) => !universeSet.has(s),
+    (s: string) => !monitored.has(s),
   );
 
-  // Fetch + adapt the universe + context-only symbols (batched, fault-tolerant).
+  // Fetch + adapt the monitored + context-only symbols (batched, fault-tolerant).
   const fetched = (
-    await mapPool([...universe, ...contextOnly], FETCH_CONCURRENCY, loadAsset)
+    await mapPool([...monitored, ...contextOnly], FETCH_CONCURRENCY, loadAsset)
   ).filter((a) => a != null);
   const assetBySymbol = new Map(fetched.map((a) => [a.symbol, a]));
 
-  // Only the journaled universe is eligible for emit/sync; context-only
-  // benchmarks are excluded so an index can never become a journaled trade.
-  const assets = fetched.filter((a) => universeSet.has(a.symbol));
+  // Context-only benchmarks are excluded so an index can never become a
+  // journaled trade.
+  const assets = fetched.filter((a) => monitored.has(a.symbol));
   if (assets.length === 0) {
     return jsonResponse({ error: "No fresh market data fetched" }, 502);
   }
@@ -344,7 +352,12 @@ Deno.serve(async (req: Request) => {
   const { inserts, closures, progressUpdates, signalStateUpdates } = runAutoJournal(
     assets,
     openRows ?? [],
-    { contexts, signalStates: signalStates ?? [], historyBySymbol },
+    {
+      contexts,
+      signalStates: signalStates ?? [],
+      historyBySymbol,
+      eligibleSymbols: universeSet,
+    },
   );
 
   let emitError: string | null = null;

@@ -231,6 +231,29 @@ test("runAutoJournal: dedup — skips a symbol that already has an open trade", 
   assert.deepEqual(inserts.map((i) => i.symbol), ["BBB"], "AAA already open → not re-emitted");
 });
 
+test("runAutoJournal: a deactivated symbol keeps its open trade monitored but opens nothing new", async () => {
+  const { runAutoJournal } = await loadModule(CORE);
+  const openedAtMs = Date.UTC(2024, 0, 1);
+  const openRows = [
+    makeRow({ symbol: "OLD", signal: "short", entry: 100, stop: 110, tps: [90, 80], openedAtMs }),
+  ];
+  const assets = [
+    makeCandleAsset({
+      symbol: "OLD", openedAtMs, signal: "short",
+      highs: [108, 112], lows: [104, 107], closes: [106, 109], price: 109,
+    }),
+    makeAsset({ symbol: "GONE", signal: "long" }),
+    makeAsset({ symbol: "LIVE", signal: "long" }),
+  ];
+
+  const { closures, inserts } = runAutoJournal(assets, openRows, {
+    eligibleSymbols: new Set(["LIVE"]),
+  });
+
+  assert.deepEqual(closures.map((c) => [c.symbol, c.status]), [["OLD", "sl"]]);
+  assert.deepEqual(inserts.map((i) => i.symbol), ["LIVE"], "only the active universe emits");
+});
+
 test("runAutoJournal: closes a final TP and blocks same-direction re-entry", async () => {
   const { runAutoJournal } = await loadModule(CORE);
   const openedAtMs = Date.UTC(2024, 0, 1);
@@ -309,6 +332,7 @@ test("runAutoJournal persists a reached TP milestone before the final exit", asy
       stop_rung: 0,
       stop_moved: true,
       partial_legs: 0,
+      runner: false,
     },
   ]);
 });
@@ -352,6 +376,7 @@ test("runAutoJournal raises a short stop one rung behind after TP2", async () =>
       stop_rung: 1,
       stop_moved: true,
       partial_legs: 0,
+      runner: false,
     },
   ]);
 

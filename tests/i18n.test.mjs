@@ -352,7 +352,7 @@ test("calendar and share cards use the provided language", async () => {
           symbol: "BTC-USD",
           isPosition,
           closed,
-          closeReason: "TP 2/3",
+          closeReason: "TP2/3",
         };
         const message = buildShareMessage(
           model,
@@ -369,14 +369,14 @@ test("calendar and share cards use the provided language", async () => {
           instance.t(messageKey, {
             symbol: "BTC-USD",
             direction: "LONG",
-            result: "TP 2/3",
+            result: "TP2/3",
             url: "https://rabalaba.pages.dev",
             interpolation: { escapeValue: false },
           }),
         );
         assert.ok(message.includes("BTC-USD"));
         assert.ok(
-          message.includes(isPosition && closed ? "TP 2/3" : "LONG"),
+          message.includes(isPosition && closed ? "TP2/3" : "LONG"),
         );
         assert.equal(
           message.split("\n").at(-1),

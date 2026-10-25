@@ -11,6 +11,7 @@ import {
   activeStopFor,
   activeStopRung,
   applyPriceSync,
+  isRunnerTrade,
   computePnl,
   deriveFollowProgress,
   scaleOutLegs,
@@ -60,6 +61,8 @@ export interface JournalClosure {
   /** Scale-out legs already banked (engine-v7+, 0 for older rows). NOT
    *  persisted — drives the Discord PARTIAL line. */
   partial_legs?: number;
+  /** engine-v8+ runner: banks only TP1 and has no final TP. NOT persisted. */
+  runner?: boolean;
   /** True only for a SIGNAL-REVERSAL close (legacy audit compatibility). */
   reversed?: boolean;
   /** Realized P&L % at the close price. NOT persisted (DB UPDATE ignores it) —
@@ -99,6 +102,8 @@ export interface JournalProgressUpdate {
   stop_moved: boolean;
   /** Scale-out legs banked so far (engine-v7+, 0 for older rows). */
   partial_legs: number;
+  /** engine-v8+ runner: banks only TP1 and has no final TP. */
+  runner: boolean;
 }
 
 export interface RunAutoJournalOptions {
@@ -113,6 +118,10 @@ export interface RunAutoJournalOptions {
   /** Candles since entry for symbols `historyNeeded` flagged; they replace the
    *  rolling window for the TP/SL replay only. */
   historyBySymbol?: Record<string, NormalizedYahooCandle[]>;
+  /** Symbols allowed to open NEW trades (the active universe). Open trades on
+   *  any other passed asset, e.g. a deactivated symbol, still sync and close.
+   *  Omitted → every asset may emit. */
+  eligibleSymbols?: ReadonlySet<string>;
 }
 
 /** True when the asset's rolling window starts after the trade's entry bar. */
@@ -300,6 +309,7 @@ export function runAutoJournal(
     secured_tp_level: deriveFollowProgress(t, t.closePrice ?? t.entryPrice)
       .tpSecured,
     partial_legs: scaleOutLegs(t),
+    runner: isRunnerTrade(t),
     pnl_pct: computePnl(t, t.closePrice ?? t.entryPrice).pct,
     duration_ms: Math.max(0, (t.closedAt ?? now) - t.followedAt),
     signal: t.signal,
@@ -322,6 +332,7 @@ export function runAutoJournal(
       stop_rung: activeStopRung(trade, trade.highestTpReached),
       stop_moved: stop !== activeStopFor(trade, from),
       partial_legs: scaleOutLegs(trade),
+      runner: isRunnerTrade(trade),
     };
   });
 
@@ -364,6 +375,7 @@ export function runAutoJournal(
         close_price,
       ).tpSecured,
       partial_legs: scaleOutLegs(t),
+      runner: isRunnerTrade(t),
       reversed: true,
       pnl_pct: computePnl(t, close_price).pct,
       duration_ms: Math.max(0, now - t.followedAt),
@@ -407,6 +419,7 @@ export function runAutoJournal(
     const rawSignal = asset.outlook?.signal;
     if (
       openKeys.has(key) ||
+      (options.eligibleSymbols && !options.eligibleSymbols.has(asset.symbol)) ||
       state?.active_signal != null ||
       state?.blocked_signal === rawSignal ||
       isStaleQuote(asset, now) ||

@@ -11,11 +11,13 @@ import type { MarketRegime } from "@/constants/taxonomy/regime";
 /** Persisted with every new journal decision so behavior cohorts never mix silently. */
 export const ENGINE_VERSION = "engine-v8";
 
-/** Position fractions banked at TP1 / TP2 / TP3. engine-v7 banks all three
- *  (the last rides to TP3 or the active stop); engine-v8+ banks only the first
- *  and lets the rest run on the open-ended stop ladder. Shared by journal P&L
- *  and the backtest. */
+/** engine-v7 position fractions banked at TP1 / TP2 / TP3 (the last rides to
+ *  TP3 or the active stop). Shared by journal P&L and the backtest. */
 export const SCALE_OUT_FRACTIONS = [0.5, 0.3, 0.2];
+
+/** engine-v8+ runner: the share banked at TP1; the rest rides the open-ended
+ *  stop ladder (docs/03-testing/08-engine-v8-superpower.md). */
+export const RUNNER_TP1_FRACTION = 0.25;
 
 /** Estimated retail cost per side (fee + slippage + tax) as a fraction of
  *  price. IDX carries the 0.1% sell tax on top of broker fees. Drives the

@@ -55,6 +55,8 @@ interface TpProgressProps {
   isClosed?: boolean;
   variant?: "text" | "badge";
   showJourney?: boolean;
+  /** engine-v8+ runner: no final TP, so labels drop the "/total". */
+  runner?: boolean;
 }
 
 export function TpProgress({
@@ -68,8 +70,12 @@ export function TpProgress({
   isClosed = false,
   variant = "text",
   showJourney = false,
+  runner = false,
 }: TpProgressProps) {
   const { t } = useTranslation();
+  const progressLabel = runner
+    ? t("journal.tp_level", { level: reached })
+    : t("journal.tp_progress", { reached, total });
 
   if (total === 0 && !isClosed) {
     if (variant === "badge") return null;
@@ -100,7 +106,7 @@ export function TpProgress({
             className,
           )}
         >
-          {t("journal.tp_progress", { reached, total })}
+          {progressLabel}
         </Badge>
       );
     }
@@ -121,7 +127,7 @@ export function TpProgress({
             className,
           )}
         >
-          {tradeOutcomeLabel(t, exitReason, secured, total, pnlTone)}
+          {tradeOutcomeLabel(t, exitReason, secured, total, pnlTone, runner)}
         </Badge>
         {hasJourney && (
           <Badge
@@ -151,7 +157,7 @@ export function TpProgress({
           className,
         )}
       >
-        <span>{t("journal.tp_progress", { reached, total })}</span>
+        <span>{progressLabel}</span>
       </span>
     );
   }
@@ -164,7 +170,7 @@ export function TpProgress({
         className,
       )}
     >
-      <span>{tradeOutcomeLabel(t, exitReason, secured, total, pnlTone)}</span>
+      <span>{tradeOutcomeLabel(t, exitReason, secured, total, pnlTone, runner)}</span>
     </span>
   );
 }

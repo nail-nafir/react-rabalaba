@@ -845,7 +845,8 @@
     "outcome_breakeven": "BE",
     "outcome_reversal": "Reversal",
     "outcome_closed": "Ditutup",
-    "tp_progress": "TP {{reached}}/{{total}}",
+    "tp_progress": "TP{{reached}}/{{total}}",
+    "tp_level": "TP{{level}}",
     "reached_tp": "Sempat TP{{level}}",
     "outcome_tp1": "Take Profit 1",
     "outcome_tp2": "Take Profit 2",
@@ -1790,7 +1791,7 @@
       "lower_wick_value": "SUMBU BAWAH ({{value}})",
       "equal_highs": "HIGH SETARA",
       "inverse_cup": "INVERSE CUP (DISTRIBUSI)",
-      "tp1_close": "TP1 (50%)",
+      "tp1_close": "TP1 (25%)",
       "tp2_close": "TP2",
       "tp3_close": "TP3 (RUNNER)",
       "breakeven": "BREAKEVEN",
@@ -2584,18 +2585,18 @@
         },
         "partial_take_profit": {
           "title": "TP1, TP2, TP3 dan Runner",
-          "summary": "Cara RabaLaba mengelola posisi berjalan: amankan 50% di TP1, lalu sisanya jalan sebagai runner dengan stop yang naik bertahap.",
+          "summary": "Cara RabaLaba mengelola posisi berjalan: amankan 25% di TP1, lalu sisanya jalan sebagai runner dengan stop yang naik bertahap.",
           "key_principles": [
             "TP1 ada di struktur berlawanan terdekat, antara 1R dan 4R (1.5R sampai 2R kalau tidak ada struktur dekat). TP2 = TP1 + 1R dan TP3 = TP1 + 2R, lalu tangga berlanjut tiap 1R.",
-            "Tutup 50% di TP1. Sisa 50% jadi runner tanpa target akhir, jadi profit bisa ikut tren panjang.",
+            "Tutup 25% di TP1. Sisa 75% jadi runner tanpa target akhir, jadi profit bisa ikut tren panjang.",
             "Setelah TP1, stop pindah ke entry dan tetap di sana sampai TP3. Setelah TP3, stop naik ke TP1, lalu terus naik satu tangga setiap tangga baru tersentuh.",
             "Scale out menaikkan win rate tapi memangkas rata rata profit, jadi nilai dari expectancy, bukan win rate saja."
           ],
-          "formula_or_setup": "R gabungan = 0.5 × R TP1 + 0.5 × R exit runner. Contoh TP1 di 2R: TP1 lalu breakeven = 1.0R. Runner sempat sampai TP5 (6R) lalu kena stop di TP3 (4R) = 1.0R + 2.0R = 3.0R.",
+          "formula_or_setup": "R gabungan = 0.25 × R TP1 + 0.75 × R exit runner. Contoh TP1 di 2R: TP1 lalu breakeven = 0.5R. Runner sempat sampai TP5 (6R) lalu kena stop di TP3 (4R) = 0.5R + 3.0R = 3.5R.",
           "action_checklist": [
             "Catat TP1, TP2, TP3, dan stop sebelum entry.",
-            "Ambil 50% di TP1 lalu pindahkan stop ke entry.",
-            "Biarkan sisa 50% jalan. TP2 cuma checkpoint, stop tetap di entry.",
+            "Ambil 25% di TP1 lalu pindahkan stop ke entry.",
+            "Biarkan sisa 75% jalan. TP2 cuma checkpoint, stop tetap di entry.",
             "Saat TP3 tersentuh, naikkan stop ke TP1. Setiap tangga +1R berikutnya, naikkan stop satu tangga lagi.",
             "Evaluasi hasil dalam R setelah biaya, bukan dari win rate saja."
           ],

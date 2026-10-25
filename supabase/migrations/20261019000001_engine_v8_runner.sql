@@ -1,4 +1,4 @@
--- engine-v8 runner: TP1 banks 50% of the position and the rest rides an
+-- engine-v8 runner: TP1 banks 25% of the position and the rest rides an
 -- open-ended stop ladder that keeps climbing in 1R rungs past TP3, so
 -- highest_tp_reached can now exceed 3. engine-v7 keeps its 50/30/20 legs and
 -- older rows still exit the whole position at close_price, mirroring
@@ -52,10 +52,17 @@ as $$
       symbol,
       entry_price,
       direction * (
-        case when legs >= 1 then 0.5 * (take_profits[1] - entry_price) else 0 end
+        case when legs >= 1
+          then case when version >= 8 then 0.25 else 0.5 end
+            * (take_profits[1] - entry_price)
+          else 0 end
         + case when legs >= 2 then 0.3 * (take_profits[2] - entry_price) else 0 end
-        + case legs when 0 then 1 when 1 then 0.5 else 0.2 end
-          * (close_price - entry_price)
+        + case
+            when legs = 0 then 1
+            when version >= 8 then 0.75
+            when legs = 1 then 0.5
+            else 0.2
+          end * (close_price - entry_price)
       ) as move
     from legs
   )

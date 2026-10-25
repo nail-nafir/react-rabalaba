@@ -114,6 +114,8 @@ export type ResearchPosition = {
     tpReached: number;
     tpSecured: number;
     tpTotal: number;
+    /** engine-v8 runner: no final TP, so tpReached can pass tpTotal. */
+    runner: boolean;
     slHit: boolean;
     exitReason?: string;
   };

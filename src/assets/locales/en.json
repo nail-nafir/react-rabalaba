@@ -845,7 +845,8 @@
     "outcome_breakeven": "BE",
     "outcome_reversal": "Reversal",
     "outcome_closed": "Closed",
-    "tp_progress": "TP {{reached}}/{{total}}",
+    "tp_progress": "TP{{reached}}/{{total}}",
+    "tp_level": "TP{{level}}",
     "reached_tp": "Reached TP{{level}}",
     "outcome_tp1": "Take Profit 1",
     "outcome_tp2": "Take Profit 2",
@@ -1790,7 +1791,7 @@
       "lower_wick_value": "LOWER WICK ({{value}})",
       "equal_highs": "EQUAL HIGHS",
       "inverse_cup": "INVERSE CUP (DISTRIBUTION)",
-      "tp1_close": "TP1 (50%)",
+      "tp1_close": "TP1 (25%)",
       "tp2_close": "TP2",
       "tp3_close": "TP3 (RUNNER)",
       "breakeven": "BREAKEVEN",
@@ -2584,18 +2585,18 @@
         },
         "partial_take_profit": {
           "title": "TP1, TP2, TP3 and the Runner",
-          "summary": "How RabaLaba manages an open trade: secure 50% at TP1, then let the rest run as a runner with a stop that steps up.",
+          "summary": "How RabaLaba manages an open trade: secure 25% at TP1, then let the rest run as a runner with a stop that steps up.",
           "key_principles": [
             "TP1 sits at the nearest opposing structure, between 1R and 4R away (1.5R to 2R when no structure is close). TP2 = TP1 + 1R and TP3 = TP1 + 2R, and the ladder keeps going every 1R.",
-            "Close 50% at TP1. The other 50% becomes a runner with no final target, so profit can follow a long trend.",
+            "Close 25% at TP1. The other 75% becomes a runner with no final target, so profit can follow a long trend.",
             "After TP1 the stop moves to entry and stays there until TP3. After TP3 it rises to TP1, then climbs one rung each time a new rung is reached.",
             "Scaling out raises the win rate but trims the average win, so judge it by expectancy, not win rate alone."
           ],
-          "formula_or_setup": "Blended R = 0.5 × TP1 R + 0.5 × runner exit R. Example with TP1 at 2R: TP1 then breakeven = 1.0R. A runner that reaches TP5 (6R) and then stops out at TP3 (4R) = 1.0R + 2.0R = 3.0R.",
+          "formula_or_setup": "Blended R = 0.25 × TP1 R + 0.75 × runner exit R. Example with TP1 at 2R: TP1 then breakeven = 0.5R. A runner that reaches TP5 (6R) and then stops out at TP3 (4R) = 0.5R + 3.0R = 3.5R.",
           "action_checklist": [
             "Note TP1, TP2, TP3, and the stop before entry.",
-            "Take 50% off at TP1 and move the stop to entry.",
-            "Let the other 50% run. TP2 is only a checkpoint, so the stop stays at entry.",
+            "Take 25% off at TP1 and move the stop to entry.",
+            "Let the other 75% run. TP2 is only a checkpoint, so the stop stays at entry.",
             "When TP3 is reached, raise the stop to TP1. On every next +1R rung, raise the stop one more rung.",
             "Review results in R after costs, not win rate alone."
           ],

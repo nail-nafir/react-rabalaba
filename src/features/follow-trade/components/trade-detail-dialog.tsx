@@ -361,6 +361,7 @@ function TradeDetailReadyDialog({
             progress.tpSecured,
             progress.tpTotal,
             pnlTone,
+            progress.runner,
           ).toUpperCase()
         : undefined,
       entryPrice: trade.entryPrice,
@@ -497,6 +498,7 @@ function TradeDetailReadyDialog({
               reached={progress.tpReached}
               secured={progress.tpSecured}
               total={progress.tpTotal}
+              runner={progress.runner}
               exitReason={progress.exitReason}
               pnlTone={pnlTone}
               isClosed={progress.lifecycle !== "open"}

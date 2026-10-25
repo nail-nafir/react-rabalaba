@@ -25,7 +25,7 @@ Universe kripto/saham berasal dari `journal_assets` aktif jika dapat dibaca. Kom
 
 ## Pengukuran
 
-- Jurnal menggunakan `rowToFollowedTrade` dan `computePnl` existing. Setiap versi engine dipisahkan. V8 memakai runner (50% di TP1, sisa mengikuti tangga stop), v7 memakai scale-out 50/30/20.
+- Jurnal menggunakan `rowToFollowedTrade` dan `computePnl` existing. Setiap versi engine dipisahkan. V8 memakai runner (25% di TP1, sisa 75% mengikuti tangga stop), v7 memakai scale-out 50/30/20.
 - Winrate net = jumlah trade dengan net R positif / **semua trade selesai**, termasuk impas. Expectancy = rata-rata net R. Ini sengaja berbeda dari winrate UI yang dapat mengecualikan impas.
 - Gross, estimasi net, dan estimasi net dengan biaya 2× tersedia berdampingan. Biaya menggunakan `TRADE_COSTS` per kelas aset (kripto 0,10%, saham US 0,02%, saham ID 0,20% termasuk PPh jual, komoditas 0,02%, forex 0,01% per sisi); funding, borrow, dan biaya spesifik broker belum termasuk.
 - Exit Jurnal menyimpan awal candle yang memuat kejadian. Selisih beberapa detik sebelum waktu entry diterima sesuai `ENTRY_BAR_TOLERANCE_MS` existing; waktu event untuk pengurutan dibatasi minimum ke entry, dan waktu exit tersimpan tetap dicatat.

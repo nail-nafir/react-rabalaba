@@ -14,8 +14,12 @@ export function tradeOutcomeLabel(
   secured: number,
   total: number,
   pnlTone: "profit" | "loss" | "flat",
+  runner = false,
 ): string {
-  const tpLabel = () => t("journal.tp_progress", { reached: secured, total });
+  const tpLabel = () =>
+    runner
+      ? t("journal.tp_level", { level: secured })
+      : t("journal.tp_progress", { reached: secured, total });
   switch (exitReason) {
     case "initial_stop":
       return t("journal.outcome_initial_stop");
@@ -34,7 +38,7 @@ export function tradeOutcomeLabel(
 }
 
 /** Close-marker pill: how the last part of the position left, so a v7
- *  "TP 2/3" trade stopped at TP1 reads "SL TP1" on the TP1 line instead of a
+ *  "TP2/3" trade stopped at TP1 reads "SL TP1" on the TP1 line instead of a
  *  bare "CLOSED". `stopRung` comes from `activeStopRung` (0 = entry). */
 export function closeMarkerLabel(
   t: TFunction,

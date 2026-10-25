@@ -12,8 +12,7 @@ import type {
   JournalProgressUpdate,
 } from "./auto-journal-core";
 import type { ExitReason } from "@/constants/taxonomy/status";
-import { SCALE_OUT_FRACTIONS } from "@/constants/signals";
-import { ladderPrice } from "@/core/trade/follow-trade-model";
+import { ladderPrice, scaleOutFractions } from "@/core/trade/follow-trade-model";
 
 export interface JournalAlert {
   kind:
@@ -45,6 +44,9 @@ export interface JournalAlert {
   fromTpLevel?: number;
   /** Scale-out legs banked (engine-v7+); drives the PARTIAL line. */
   partialLegs?: number;
+  /** engine-v8+ runner: banks only TP1 and has no final TP, so results read
+   *  "TP n". */
+  runner?: boolean;
   /** TP levels secured at the close, by the dashboard badge's rule. */
   securedTpLevel?: number;
   /** Total TP levels the plan had. */
@@ -98,6 +100,7 @@ export function buildAutoJournalAlerts(
       tpLevel: p.highest_tp_reached,
       fromTpLevel: p.from_tp_reached,
       partialLegs: p.partial_legs,
+      runner: p.runner,
     });
   }
 
@@ -121,6 +124,7 @@ export function buildAutoJournalAlerts(
       securedTpLevel: c.secured_tp_level,
       tpTotal: c.tp_total,
       partialLegs: c.partial_legs,
+      runner: c.runner,
     };
     if (reason === "reversal") {
       alerts.push({ kind: "reversed", ...base });
@@ -226,10 +230,11 @@ function headline(emoji: string, alert: JournalAlert): string {
 }
 
 /** Banked scale-out legs above `from`, e.g. "TP1 50% + TP2 30%" ("" if none). */
-function partialLabel(to = 0, from = 0): string {
+function partialLabel(to = 0, from = 0, runner = false): string {
+  const fractions = scaleOutFractions(runner);
   const legs: string[] = [];
   for (let i = from; i < to; i++) {
-    legs.push(`TP${i + 1} ${Math.round(SCALE_OUT_FRACTIONS[i] * 100)}%`);
+    legs.push(`TP${i + 1} ${Math.round(fractions[i] * 100)}%`);
   }
   return legs.join(" + ");
 }
@@ -267,7 +272,7 @@ function renderCheckpoint(alert: JournalAlert): string {
     headline("✅", alert),
     `↳ TP${level}:${atPrice(tp)}${pctSuffix(pnl)}`,
   ];
-  const partial = partialLabel(alert.partialLegs, alert.fromTpLevel);
+  const partial = partialLabel(alert.partialLegs, alert.fromTpLevel, alert.runner);
   if (partial) lines.push(`↳ PARTIAL: \`${partial}\``);
   const stopRung = alert.stopRung ?? level - 1;
   const rung = stopRung > 0 ? `TP${stopRung}` : "ENTRY";
@@ -286,12 +291,13 @@ function renderOutcome(
     `↳ ${result}:${atPrice(alert.price)}${pctSuffix(alert.pnlPct)}`,
   ];
   // engine-v7 rows name the legs already closed; older rows keep the TP the
-  // price only touched before a non-final exit.
-  const partial = partialLabel(alert.partialLegs);
-  if (partial) {
-    lines.push(`↳ PARTIAL: \`${partial}\``);
-  } else if ((alert.tpLevel ?? 0) > 0 && alert.kind !== "tp_hit") {
-    lines.push(`↳ SEMPAT: \`TP${alert.tpLevel}\``);
+  // price only touched before a non-final exit, and a runner the rung it
+  // peaked above the one it closed on.
+  const partial = partialLabel(alert.partialLegs, 0, alert.runner);
+  if (partial) lines.push(`↳ PARTIAL: \`${partial}\``);
+  const peak = alert.tpLevel ?? 0;
+  if (partial ? alert.runner && peak > (alert.securedTpLevel ?? 0) : peak > 0 && alert.kind !== "tp_hit") {
+    lines.push(`↳ SEMPAT: \`TP${peak}\``);
   }
   const duration = formatDuration(alert.durationMs);
   if (duration) lines.push(`↳ DURATION: \`${duration}\``);
@@ -300,8 +306,9 @@ function renderOutcome(
 
 function tpResultLabel(alert: JournalAlert): string {
   const level = alert.securedTpLevel ?? alert.tpLevel ?? 0;
+  if (alert.runner) return `TP${level}`;
   const total = alert.tpTotal ?? alert.tpLevel ?? 0;
-  return `TP ${level}/${total}`;
+  return `TP${level}/${total}`;
 }
 
 function protectedResultLabel(alert: JournalAlert): string {
