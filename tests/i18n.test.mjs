@@ -407,6 +407,7 @@ test("calendar and share cards use the provided language", async () => {
           instance.t.bind(instance),
         );
         assert.ok(svg.includes("QA&lt;&amp;&gt;"));
+        assert.ok(svg.includes(">https://rabalaba.pages.dev</text>"), "the footer prints the real site URL");
         assert.ok(
           svg.includes(instance.t("dialog.share_card.generated").toUpperCase()),
         );

@@ -636,7 +636,7 @@ ${markers}
 
 <!-- Footer: disclaimer + brand URL -->
 <text x="56" y="${footerY}" fill="${C.muted}" font-size="16" font-weight="600" font-family="${FONT}">${esc(t("dialog.share_card.disclaimer"))}</text>
-<text x="${W - 56}" y="${footerY}" fill="${C.muted}" font-size="16" font-weight="700" text-anchor="end" font-family="${FONT_MONO}">https://rabalaba.page.dev</text>
+<text x="${W - 56}" y="${footerY}" fill="${C.muted}" font-size="16" font-weight="700" text-anchor="end" font-family="${FONT_MONO}">${SHARE_URL}</text>
 </svg>`;
 }
 
