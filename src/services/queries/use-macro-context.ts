@@ -29,8 +29,9 @@ function eventCurrencies({ symbol, assetType }: Pick<UnifiedAsset, "symbol" | "a
 
 /**
  * Display-only macro and flow context for one asset: the next high-impact
- * release, month seasonality, crypto ETF flow, halving cycle day and the next
- * MSCI review. Nothing here feeds the engine.
+ * release, month seasonality, US spot Bitcoin ETF flow (the crypto market flow,
+ * shown on every crypto asset), halving cycle day and the next MSCI review.
+ * Nothing here feeds the engine.
  */
 export function useMacroContext(asset?: Pick<UnifiedAsset, "symbol" | "assetType">) {
   const [now, setNow] = useState(() => Date.now());
@@ -48,7 +49,6 @@ export function useMacroContext(asset?: Pick<UnifiedAsset, "symbol" | "assetType
   const symbol = asset?.symbol;
   const assetType = asset?.assetType;
   const crypto = assetType === "crypto";
-  const etfAsset = symbol === "ETH-USD" ? "eth" : "btc";
 
   const { data: seasonality } = useQuery({
     queryKey: ["seasonality", symbol],
@@ -65,11 +65,11 @@ export function useMacroContext(asset?: Pick<UnifiedAsset, "symbol" | "assetType
   });
 
   const { data: etfDays } = useQuery({
-    queryKey: ["etf-flows", etfAsset],
+    queryKey: ["etf-flows"],
     enabled: crypto,
     staleTime: HOUR_MS,
     retry: false,
-    queryFn: () => fetchEtfFlows(etfAsset),
+    queryFn: fetchEtfFlows,
   });
 
   return useMemo(() => {
@@ -86,11 +86,11 @@ export function useMacroContext(asset?: Pick<UnifiedAsset, "symbol" | "assetType
       /** A high-impact release inside the next 24 hours. */
       eventSoon: !!nextEvent && nextEvent.timestamp! - now <= DAY_MS,
       seasonality: seasonality ?? null,
-      etfFlow: crypto && etf ? { asset: etfAsset.toUpperCase(), ...etf } : null,
+      etfFlow: crypto && etf ? { asset: "BTC", ...etf } : null,
       halving: crypto ? { date: lastHalving, days: Math.floor((now - Date.parse(`${lastHalving}T00:00:00Z`)) / DAY_MS) } : null,
       msciReview: assetType === "id-stock" ? (MSCI_INDEX_REVIEWS.find((review) => review.effective >= today) ?? null) : null,
     };
-  }, [asset, assetType, crypto, etfAsset, etfDays, nextMonthEvents, now, seasonality, thisMonthEvents]);
+  }, [asset, assetType, crypto, etfDays, nextMonthEvents, now, seasonality, thisMonthEvents]);
 }
 
 export type MacroContext = ReturnType<typeof useMacroContext>;

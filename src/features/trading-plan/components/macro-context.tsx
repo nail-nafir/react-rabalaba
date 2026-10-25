@@ -126,7 +126,11 @@ export function MacroContextCard({ context }: { context: MacroContext }) {
         )}
         {etfFlow && (
           <p className="text-[10px] text-muted-foreground">
-            {t("dialog.macro_etf_note", { asset: etfFlow.asset, flow: usdFlow(etfFlow.day5Usd, locale), date: dayDate(etfFlow.date, locale) })}
+            {t("dialog.macro_etf_note", { asset: etfFlow.asset, flow: usdFlow(etfFlow.day5Usd, locale), date: dayDate(etfFlow.date, locale) })}{" "}
+            {/* CC BY 4.0 asks for a credit linking back to the tracker. */}
+            <a href="https://www.tftc.io/bitcoin-etf-flows" target="_blank" rel="noopener noreferrer" className="underline underline-offset-4">
+              {t("calendar.source_link", { source: "TFTC" })}
+            </a>
           </p>
         )}
         {halving && (

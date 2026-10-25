@@ -41,7 +41,7 @@ flowchart TD
 |---|---|---|
 | `binance › proxy` | Futures plus fresh 300-1800s | Dipakai cron ticker |
 | `yahoo › proxy` | Chart plus quote plus search | Crumb untuk quoteSummary |
-| `etf-flows` | Net flow harian ETF spot BTC/ETH CoinGlass v4; fresh 3600s + stale 86400s | Hanya GET `?asset=btc|eth`; tanpa secret `COINGLASS_API_KEY` menjawab 503 (fitur nonaktif); payload dinormalisasi sebelum cache |
+| `etf-flows` | Net flow harian ETF spot BTC AS dari TFTC `data.json` (gratis, tanpa key, CC BY 4.0, kredit di kartu makro); fresh 3600s + stale 86400s | Hanya GET; URL upstream tetap, query diabaikan; payload dinormalisasi (30 hari terakhir) sebelum cache |
 | `calendar/[source]` | Kalender Fed dan Yahoo per bulan; fresh 1800s + stale 21600s | Hanya GET `?month=YYYY-MM`, sumber lain 404; Fed: BOM dibuang sebelum parse; Yahoo: API visualization + crumb, rentang penuh dibelah waktu; validasi sebelum cache, cache per bulan |
 
 - Yahoo memakai auth crumb dan cookie dengan refresh saat 401.
@@ -108,7 +108,7 @@ flowchart TD
 |---|---|---|
 | `binance › proxy` | Futures plus fresh 300-1800s | Used by ticker cron |
 | `yahoo › proxy` | Chart plus quote plus search | Crumb for quoteSummary |
-| `etf-flows` | CoinGlass v4 daily US spot BTC/ETH ETF net flow; fresh 3600s + stale 86400s | GET `?asset=btc|eth` only; without the `COINGLASS_API_KEY` secret it answers 503 (feature off); payload normalized before caching |
+| `etf-flows` | US spot BTC ETF daily net flow from TFTC `data.json` (free, keyless, CC BY 4.0, credited in the macro card); fresh 3600s + stale 86400s | GET only; fixed upstream URL, query ignored; payload normalized (last 30 days) before caching |
 | `calendar/[source]` | Fed and Yahoo calendars per month; fresh 1800s + stale 21600s | GET `?month=YYYY-MM` only, other sources 404; Fed: BOM stripped before parsing; Yahoo: visualization API + crumb, full answers split in time; validate before caching, cached per month |
 
 - Yahoo uses crumb and cookie auth with refresh on 401.
