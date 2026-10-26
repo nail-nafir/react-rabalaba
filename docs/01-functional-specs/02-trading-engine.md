@@ -54,12 +54,11 @@ Mutually exclusive per assetType berlaku ketat. Aset kripto tidak lewat context 
 
 Rantai memakai `enrichment.ts › enrichAsset` bersama screener, dialog, dan cron. Hanya context benchmark wajib masuk jalur keputusan. Evidence opsional ditempel untuk display tanpa mengubah signal, strength, atau tier.
 
-- Smart-money kripto via `smart-money.ts › derivePositioning` dari OI x price plus funding plus L/S ratio.
-- Accumulation equity via `accumulation.ts › deriveAccumulation` dari CMF/MFI/A-D plus volume.
+- Accumulation saham US, saham IDX, dan kripto via `accumulation.ts › deriveAccumulation` dari CMF/MFI/A-D plus volume, memakai 60 candle harian Yahoo yang sudah tertutup (hanya di dialog).
 - Relative-strength via `relative-strength.ts › deriveRelativeStrength` dari return r1w dan r1m.
 - Fundamental saham via `fundamentals.ts › applyFundamentals` sebagai konteks display-only.
 
-Honesty gate accumulation: zero-volume di atas 30 persen menjadi null. Helper nudge lama (applySmartMoney, applyAccumulation, applyRelativeStrength, applyFundamentals) sudah dihapus karena tidak pernah dipakai produksi. Jalur kanonis display-only mencegah browser dan cron berbeda keputusan.
+Honesty gate accumulation: zero-volume di atas 30 persen menjadi null. Candle 1 jam tidak dijumlah jadi harian, karena separuh candle 1 jam kripto Yahoo tanpa volume. Helper nudge lama (applySmartMoney, applyAccumulation, applyRelativeStrength, applyFundamentals) sudah dihapus karena tidak pernah dipakai produksi. Jalur kanonis display-only mencegah browser dan cron berbeda keputusan.
 
 ## 🇮🇩 Backtest dan Kalibrasi
 
@@ -138,12 +137,11 @@ Mutually exclusive behavior per assetType remains strict. Crypto assets skip IDX
 
 Chain uses `enrichment.ts › enrichAsset` across screener, dialog, plus cron. Only required benchmark context enters decision path. Optional evidence attaches for display without changing signal, strength, or tier.
 
-- Crypto smart-money via `smart-money.ts › derivePositioning` from OI x price plus funding plus L/S ratio.
-- Equity accumulation via `accumulation.ts › deriveAccumulation` from CMF/MFI/A-D plus volume.
+- US stock, IDX stock and crypto accumulation via `accumulation.ts › deriveAccumulation` from CMF/MFI/A-D plus volume, on the last 60 closed Yahoo daily candles (dialog only).
 - Relative-strength via `relative-strength.ts › deriveRelativeStrength` from r1w plus r1m returns.
 - Stock fundamentals via `fundamentals.ts › applyFundamentals` as display-only context.
 
-Accumulation honesty gate: above-30-percent zero-volume becomes null. The old nudge helpers (applySmartMoney, applyAccumulation, applyRelativeStrength, applyFundamentals) are deleted since production never used them. Canonical display-only path prevents browser plus cron decision drift.
+Accumulation honesty gate: above-30-percent zero-volume becomes null. Hourly bars are never summed into days, because half of Yahoo's 1h crypto bars carry no volume. The old nudge helpers (applySmartMoney, applyAccumulation, applyRelativeStrength, applyFundamentals) are deleted since production never used them. Canonical display-only path prevents browser plus cron decision drift.
 
 ## 🇺🇸 Backtest and Calibration
 

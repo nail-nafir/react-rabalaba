@@ -42,7 +42,7 @@ Tabel memakai TanStack Table dengan pageSize 10. Sort default memakai status sin
 | Universe free | Konstanta DEFAULT | Komoditas/forex selalu default |
 | Fetch data | useMarketData per kategori | Share query key asset-data |
 
-Enrichment memakai `enrichment.ts › enrichAsset` tanpa overlay opsional. Hanya context benchmark mengubah keputusan. Smart-money, accumulation, relative-strength, dan fundamental display-only. `signals.ts › computeSignal` tetap pure per aset.
+Enrichment memakai `enrichment.ts › enrichAsset` tanpa overlay opsional. Hanya context benchmark mengubah keputusan. Accumulation, relative-strength, dan fundamental display-only. `signals.ts › computeSignal` tetap pure per aset.
 
 Success-rate memakai agregat all-time per simbol via RPC publik. Denominator hanya win plus loss; impas dikecualikan. Anon, free, dan premium melihat angka identik. Row jurnal mentah tetap premium.
 
@@ -60,7 +60,7 @@ Dialog controlled memasang konten hanya saat terbuka, lalu melepas saat tertutup
 | Meta badge | Regime, trend, tier, risk, plus badge event risk bila rilis berdampak tinggi (FOMC, CPI, NFP, suku bunga) jatuh dalam 24 jam |
 | Trading plan | Snapshot episode aktif: entry, SL awal, TP, R:R tetap |
 
-Panel evidence memuat skor 4 kategori, WinRateRing calibrated plus sample, overlay fundamental/analis, panel accumulation flow, panel relative-strength, panel smart-money, panel konteks benchmark, kartu Konteks Makro & Aliran Dana, dan grid status indikator.
+Panel evidence memuat skor 4 kategori, WinRateRing calibrated plus sample, overlay fundamental/analis, panel accumulation flow (saham dan kripto, dari candle harian asli), panel relative-strength, panel konteks benchmark, kartu Konteks Makro & Aliran Dana, dan grid status indikator.
 
 Kartu Konteks Makro & Aliran Dana (`macro-context.tsx`, data dari `useMacroContext`) tampil dengan atau tanpa sinyal dan berlabel "Bukan sinyal". Isinya: agenda makro berikutnya dari kalender ekonomi (USD untuk semua aset, ditambah IDR untuk saham ID dan mata uang pasangan forex), statistik musiman bulan berjalan dari histori harian Yahoo sejak 2010 (disembunyikan bila kurang dari 5 tahun), net flow ETF spot BTC AS 1 dan 5 hari untuk semua kripto (TFTC, gratis tanpa key, dengan tautan sumber), hari sejak halving untuk kripto, dan review MSCI berikutnya untuk saham ID. Tidak ada data ini yang masuk ke engine; Sensei menerimanya lewat `overlays.macro`. Narasi memakai `analysis-text.ts › resolveAnalysisText` dengan i18n key. Engine tetap pure tanpa dependensi i18n.
 
@@ -137,7 +137,7 @@ Table uses TanStack Table with pageSize 10. Default sort uses signal status (act
 | Free universe | DEFAULT constants | Commodities/forex always default |
 | Data fetch | useMarketData per category | Shared asset-data query key |
 
-Enrichment uses `enrichment.ts › enrichAsset` without optional overlays. Only benchmark context changes decisions. Smart-money, accumulation, relative-strength, plus fundamentals remain display-only. `signals.ts › computeSignal` stays pure per asset.
+Enrichment uses `enrichment.ts › enrichAsset` without optional overlays. Only benchmark context changes decisions. Accumulation, relative-strength, plus fundamentals remain display-only. `signals.ts › computeSignal` stays pure per asset.
 
 Success-rate uses all-time per-symbol aggregates via public RPC. Denominator holds win plus loss only; breakeven excluded. Anonymous, free, plus premium see identical numbers. Raw journal rows remain premium.
 
@@ -155,7 +155,7 @@ Controlled dialog mounts content only while open, then unmounts at close. Asset 
 | Meta badges | Regime, trend, tier, risk, plus an event-risk badge when a high-impact release (FOMC, CPI, NFP, rate decision) falls within 24 hours |
 | Trading plan | Active episode snapshot: entry, initial SL, TP, fixed R:R |
 
-Evidence panel holds 4-category scores, calibrated WinRateRing plus sample, fundamental/analyst overlay, accumulation flow panel, relative-strength panel, smart-money panel, benchmark context panel, the Macro & Flow Context card, plus indicator status grid.
+Evidence panel holds 4-category scores, calibrated WinRateRing plus sample, fundamental/analyst overlay, accumulation flow panel (stocks and crypto, from real daily candles), relative-strength panel, benchmark context panel, the Macro & Flow Context card, plus indicator status grid.
 
 The Macro & Flow Context card (`macro-context.tsx`, data from `useMacroContext`) shows with or without a signal and is labelled "Not a signal". It holds the next macro release from the economic calendar (USD for every asset, plus IDR for ID stocks and the pair currencies for forex), the running month's seasonality from Yahoo daily history since 2010 (hidden under 5 years), US spot BTC ETF net flow over 1 and 5 days for every crypto asset (TFTC, free and keyless, with a source link), days since the halving for crypto, and the next MSCI review for ID stocks. None of it feeds the engine; Sensei receives it as `overlays.macro`. Narrative uses `analysis-text.ts › resolveAnalysisText` with i18n keys. Engine stays pure without i18n dependency.
 

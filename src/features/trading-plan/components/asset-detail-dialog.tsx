@@ -8,7 +8,6 @@ import { toast } from "sonner";
 import { useAssetBacktest } from "../hooks/use-asset-backtest";
 import { calibrateConfidence } from "@/core/engine/calibration";
 import { fightsBenchmark } from "@/core/engine/benchmark-derate";
-import { isNeutralPositioning } from "@/core/engine/smart-money";
 import {
   isNeutralFlow,
   supportsAccumulation,
@@ -43,7 +42,6 @@ import { useCryptoContext } from "@/services/queries/use-crypto-context";
 import { useIdxContext } from "@/services/queries/use-idx-context";
 import { useUsContext } from "@/services/queries/use-us-context";
 import { useFundamentals } from "@/services/queries/use-fundamentals";
-import { useSmartMoney } from "@/services/queries/use-smart-money";
 import { useMacroContext } from "@/services/queries/use-macro-context";
 import { EventRiskBadge, MacroContextCard } from "./macro-context";
 import { useQueryClient } from "@tanstack/react-query";
@@ -88,8 +86,6 @@ import {
   Star,
   Share2,
   RefreshCw,
-  ArrowUp,
-  ArrowDown,
 } from "lucide-react";
 import type { JournalSignalStateRow } from "@/types/journal";
 import type { SuppressedReason } from "@/types/engine";
@@ -100,29 +96,6 @@ const SUPPRESSED_REASON_KEYS: Record<SuppressedReason, string> = {
   chop: "dialog.suppressed_reason_chop",
   history: "dialog.suppressed_reason_history",
   cost: "dialog.suppressed_reason_cost",
-};
-
-const getSmartMoneyLabelKey = (label: string): string => {
-  switch (label) {
-    case "Neutral positioning":
-      return "dialog.sm_labels.neutral_positioning";
-    case "No positioning data":
-      return "dialog.sm_labels.no_positioning_data";
-    case "New longs":
-      return "dialog.sm_labels.new_longs";
-    case "New shorts":
-      return "dialog.sm_labels.new_shorts";
-    case "Short covering":
-      return "dialog.sm_labels.short_covering";
-    case "Long capitulation":
-      return "dialog.sm_labels.long_capitulation";
-    case "Crowded longs, squeeze down risk":
-      return "dialog.sm_labels.crowded_longs";
-    case "Crowded shorts, squeeze up potential":
-      return "dialog.sm_labels.crowded_shorts";
-    default:
-      return "";
-  }
 };
 
 function AssetDetailErrorContent({
@@ -256,26 +229,7 @@ function AssetDetailDialogContent({
     asset?.assetType,
   );
   const macro = useMacroContext(asset);
-  const smAssets = useMemo(() => (asset ? [asset] : []), [asset]);
-  const { data: smartMoneyMap, isUnavailable: smartMoneyUnavailable } =
-    useSmartMoney(smAssets);
-  const smartMoney = asset ? smartMoneyMap[asset.symbol] : undefined;
-
-  // Manual retry for the smart-money (Binance derivatives) query — refetches
-  // just this asset's key, bypassing staleTime, when the data was unavailable.
   const queryClient = useQueryClient();
-  const [isRetryingSmartMoney, setIsRetryingSmartMoney] = useState(false);
-  const handleRetrySmartMoney = async () => {
-    if (!asset) return;
-    setIsRetryingSmartMoney(true);
-    try {
-      await queryClient.refetchQueries({
-        queryKey: ["smart-money", asset.symbol],
-      });
-    } finally {
-      setIsRetryingSmartMoney(false);
-    }
-  };
   const enriched = useMemo(
     () =>
       asset
@@ -284,7 +238,7 @@ function AssetDetailDialogContent({
               cryptoContext: marketContext ?? undefined,
               idxContext: idxContext ?? undefined,
               usContext: usContext ?? undefined,
-              smartMoney,
+              dailyCandles: macro.dailyCandles,
               fundamentals: fundamentals ?? undefined,
             }),
             signalState,
@@ -296,7 +250,7 @@ function AssetDetailDialogContent({
       marketContext,
       idxContext,
       usContext,
-      smartMoney,
+      macro.dailyCandles,
       fundamentals,
       signalState,
       signalStateAvailable,
@@ -1037,7 +991,7 @@ function AssetDetailDialogContent({
                 </Card>
               )}
 
-              {/* Accumulation: equities daily OHLCV flow (US & ID stocks).
+              {/* Accumulation: daily OHLCV flow (US & ID stocks, crypto).
                     No neutral gate — flow context is useful pre-signal. */}
               {accumulation &&
                 asset &&
@@ -1200,140 +1154,6 @@ function AssetDetailDialogContent({
                   </CardContent>
                 </Card>
               )}
-
-              {/* Smart money: derivatives positioning (Hyperliquid), with an
-                    unavailable-feed fallback. One conditional unit, kept at the
-                    bottom of the supporting evidence. */}
-              {outlook.signal !== "neutral" &&
-                (smartMoney ? (
-                  <Card className="border border-border bg-muted/50">
-                    <CardContent className="space-y-2">
-                      <div className="flex items-center justify-between">
-                        <CardTitle className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                          {t("dialog.smart_money")}
-                        </CardTitle>
-                        <div className="text-right">
-                          <Badge
-                            variant="outline"
-                            className={cn(
-                              "font-bold uppercase tracking-wider text-[10px] rounded-md",
-                              isNeutralPositioning(smartMoney.label)
-                                ? "text-muted-foreground border-muted-foreground/30"
-                                : smartMoney.positioningScore > 0
-                                  ? badgeClass(BADGE.positive)
-                                  : badgeClass(BADGE.negative),
-                            )}
-                          >
-                            {t(getSmartMoneyLabelKey(smartMoney.label), {
-                              defaultValue: smartMoney.label,
-                            })}
-                            {smartMoney.flow && (
-                              <span className="inline-flex items-center gap-0.5 text-[10px] font-medium normal-case text-muted-foreground">
-                                OI
-                                {smartMoney.flow.oi === "up" ? (
-                                  <ArrowUp className="h-3 w-3" />
-                                ) : (
-                                  <ArrowDown className="h-3 w-3" />
-                                )}
-                                {t("table.price")}
-                                {smartMoney.flow.price === "up" ? (
-                                  <ArrowUp className="h-3 w-3" />
-                                ) : (
-                                  <ArrowDown className="h-3 w-3" />
-                                )}
-                              </span>
-                            )}
-                          </Badge>
-                        </div>
-                      </div>
-                      <div className="flex items-stretch gap-3">
-                        <Card className="flex-1 border-border border">
-                          <CardContent>
-                            <div
-                              className={cn(
-                                "text-sm font-bold tracking-tight",
-                                smartMoney.fundingRate == null
-                                  ? "text-muted-foreground"
-                                  : smartMoney.fundingRate > 0
-                                    ? PALETTE.positive.text
-                                    : smartMoney.fundingRate < 0
-                                      ? PALETTE.negative.text
-                                      : "",
-                              )}
-                            >
-                              {smartMoney.fundingRate != null
-                                ? `${(smartMoney.fundingRate * 100).toFixed(4)}%`
-                                : "—"}
-                            </div>
-                            <CardDescription className="text-[10px] text-muted-foreground">
-                              {t("dialog.funding")}
-                            </CardDescription>
-                          </CardContent>
-                        </Card>
-                        <Card className="flex-1 border-border border">
-                          <CardContent>
-                            <div
-                              className={cn(
-                                "text-sm font-bold tracking-tight",
-                                smartMoney.openInterestDelta == null
-                                  ? "text-muted-foreground"
-                                  : smartMoney.openInterestDelta > 0
-                                    ? PALETTE.positive.text
-                                    : smartMoney.openInterestDelta < 0
-                                      ? PALETTE.negative.text
-                                      : "",
-                              )}
-                            >
-                              {smartMoney.openInterestDelta != null
-                                ? `${smartMoney.openInterestDelta > 0 ? "+" : ""}${(smartMoney.openInterestDelta * 100).toFixed(1)}%`
-                                : "—"}
-                            </div>
-                            <CardDescription className="text-[10px] text-muted-foreground">
-                              {t("dialog.oi_24h")}
-                            </CardDescription>
-                          </CardContent>
-                        </Card>
-                        <Card className="flex-1 border-border border">
-                          <CardContent>
-                            <div className="text-sm font-bold tracking-tight">
-                              {smartMoney.longShortRatio != null
-                                ? smartMoney.longShortRatio.toFixed(2)
-                                : "—"}
-                            </div>
-                            <CardDescription className="text-[10px] text-muted-foreground">
-                              {t("dialog.long_short")}
-                            </CardDescription>
-                          </CardContent>
-                        </Card>
-                      </div>
-                    </CardContent>
-                  </Card>
-                ) : smartMoneyUnavailable && asset?.assetType === "crypto" ? (
-                  <Card className="border border-border bg-muted/50">
-                    <Empty role="alert">
-                      <EmptyHeader>
-                        <EmptyMedia variant="icon">
-                          <AlertCircle aria-hidden="true" />
-                        </EmptyMedia>
-                        <EmptyTitle>{t("dialog.sm_unavailable_title")}</EmptyTitle>
-                        <EmptyDescription>
-                          {t("dialog.sm_unavailable_desc")}
-                        </EmptyDescription>
-                      </EmptyHeader>
-                      <EmptyContent>
-                        <Button
-                          size="lg"
-                          onClick={() => void handleRetrySmartMoney()}
-                          disabled={isRetryingSmartMoney}
-                          aria-busy={isRetryingSmartMoney}
-                        >
-                          <RefreshCw data-icon="inline-start" />
-                          {t("dialog.sm_retry")}
-                        </Button>
-                      </EmptyContent>
-                    </Empty>
-                  </Card>
-                ) : null)}
 
               {/* Market context vs the leading benchmark for the asset's
                     class (BTC for crypto, IHSG for ID stocks, S&P 500 for US

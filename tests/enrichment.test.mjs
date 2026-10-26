@@ -148,12 +148,11 @@ test("enrichAsset id-stock: IDX de-rate is canonical and accumulation is display
     outlook: makeOutlook({ signal: "long", strength: 80, directionScore: 0.8 }),
     ...candleSeries(flowCandles),
   });
-  // Same daily series the enrichment derives internally (input is already
-  // daily), so the expected combined math can be computed exactly.
+  // Same daily series the dialog hands in, so the expected math is exact.
   const acc = deriveAccumulation(flowCandles);
   assert.ok(acc && acc.score > 0, "fixture must read as accumulation");
 
-  const out = enrichAsset(asset, { idxContext: makeIdxCtx() });
+  const out = enrichAsset(asset, { idxContext: makeIdxCtx(), dailyCandles: flowCandles });
 
   // Only the required benchmark context changes the executable conviction.
   const deRated = Math.round(80 * IDX_CONTEXT.COUNTER_MARKET_DERATE);
@@ -176,7 +175,7 @@ test("enrichAsset id-stock: accumulation attaches even when the signal is neutra
     ...candleSeries(flowCandles),
   });
 
-  const out = enrichAsset(asset, { idxContext: makeIdxCtx() });
+  const out = enrichAsset(asset, { idxContext: makeIdxCtx(), dailyCandles: flowCandles });
 
   assert.ok(out.accumulation, "flow context attached pre-signal");
   assert.equal(out.accumulation.daysAnalyzed, 21);
@@ -197,19 +196,22 @@ test("enrichAsset us-stock: accumulation attaches without changing the signal", 
   });
 
   // cryptoContext (BTC) is supplied to prove it never touches a US stock.
-  const out = enrichAsset(asset, { cryptoContext: makeMarketCtx() });
+  const out = enrichAsset(asset, { cryptoContext: makeMarketCtx(), dailyCandles: flowCandles });
 
   assert.ok(out.accumulation, "flow read attached to a US stock");
   assert.equal(out.accumulation.daysAnalyzed, 21);
   assert.equal(out.outlook, asset.outlook, "display data cannot rewrite conviction");
-  // No crypto cross-wiring: BTC crypto-context must not attach to a US stock.
-  assert.equal(out.smartMoney, undefined);
+  // The asset's own hourly bars never feed the flow read: their volume is patchy.
+  assert.equal(enrichAsset(asset, {}).accumulation, undefined);
 });
 
-test("enrichAsset crypto: context changes the signal while smart-money stays display-only", async () => {
+test("enrichAsset crypto: context changes the signal while accumulation stays display-only", async () => {
   const { enrichAsset } = await loadModule("/src/core/engine/enrichment.ts");
   const { applyCryptoContext } = await loadModule(
     "/src/core/engine/crypto-context.ts",
+  );
+  const { deriveAccumulation } = await loadModule(
+    "/src/core/engine/accumulation.ts",
   );
 
   const asset = makeAsset({
@@ -219,20 +221,13 @@ test("enrichAsset crypto: context changes the signal while smart-money stays dis
     outlook: makeOutlook({ signal: "long", strength: 80, directionScore: 0.8 }),
   });
   const ctx = makeMarketCtx();
-  const sm = {
-    positioningScore: 0.8,
-    label: "New longs",
-    openInterest: 0,
-    openInterestDelta: 0.1,
-    fundingRate: 0.0001,
-  };
+  const flowCandles = makeFlowCandles({ days: 21 });
 
-  const out = enrichAsset(asset, { cryptoContext: ctx, smartMoney: sm });
+  const out = enrichAsset(asset, { cryptoContext: ctx, dailyCandles: flowCandles });
   const canonical = applyCryptoContext(asset.outlook, asset, ctx);
 
-  assert.deepEqual(out.outlook, canonical);
-  assert.equal(out.smartMoney, sm, "positioning attached");
-  assert.equal(out.accumulation, undefined, "no id-stock extras on crypto");
+  assert.deepEqual(out.outlook, canonical, "flow never moves the crypto signal");
+  assert.deepEqual(out.accumulation, deriveAccumulation(flowCandles));
 });
 
 test("enrichAsset: idxContext never touches crypto, cryptoContext never touches id-stock", async () => {
@@ -278,10 +273,13 @@ test("enrichAsset: same-reference passthrough when nothing applies", async () =>
   const shortHistory = makeAsset({
     ...candleSeries(makeFlowCandles({ days: 5 })),
   });
-  assert.equal(enrichAsset(shortHistory, {}), shortHistory);
+  assert.equal(
+    enrichAsset(shortHistory, { dailyCandles: makeFlowCandles({ days: 5 }) }),
+    shortHistory,
+  );
 });
 
-test("enrichAsset commodity & forex: passthrough — no accumulation, no smartMoney, same reference", async () => {
+test("enrichAsset commodity & forex: passthrough — no accumulation, same reference", async () => {
   // Forex volume on Yahoo is synthetic (aggregated across brokers, not real
   // exchange flow). Commodity is futures rolls — too patchy to trust. Both
   // asset classes are intentionally excluded from the flow-nudge step, and
@@ -301,11 +299,11 @@ test("enrichAsset commodity & forex: passthrough — no accumulation, no smartMo
     const out = enrichAsset(asset, {
       cryptoContext: makeMarketCtx(),
       idxContext: makeIdxCtx(),
+      dailyCandles: candles,
     });
 
     assert.equal(out, asset, `${assetType}: must be same reference — no layer applies`);
     assert.equal(out.accumulation, undefined, `${assetType}: no accumulation attached`);
-    assert.equal(out.smartMoney, undefined, `${assetType}: no smartMoney attached`);
     assert.equal(out.outlook.strength, 60, `${assetType}: conviction unchanged`);
   }
 });
@@ -329,7 +327,7 @@ test("enrichAsset us-stock SHORT: flow attaches but cannot dampen conviction", a
     ...candleSeries(accCandles),
   });
 
-  const out = enrichAsset(asset, {});
+  const out = enrichAsset(asset, { dailyCandles: accCandles });
 
   assert.ok(out.accumulation, "accumulation derived for SHORT us-stock");
   assert.ok(out.accumulation.score > 0, "fixture reads as accumulation (opposing the SHORT)");
@@ -349,7 +347,11 @@ test("screener skips optional overlays without changing signal or entry/TP/SL", 
       ...candleSeries(makeFlowCandles()),
       tradingPlan: { entry: 100, stopLoss: 95, takeProfit1: 107.5, takeProfit2: 112.5, takeProfit3: 117.5, riskRewardRatio: 1.5 },
     });
-    const contexts = { cryptoContext: makeMarketCtx(), idxContext: makeIdxCtx() };
+    const contexts = {
+      cryptoContext: makeMarketCtx(),
+      idxContext: makeIdxCtx(),
+      dailyCandles: makeFlowCandles(),
+    };
     const original = structuredClone(asset);
     const full = enrichAsset(asset, contexts);
     const screen = enrichAsset(asset, contexts, { applyOptionalOverlays: false });

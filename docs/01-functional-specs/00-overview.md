@@ -98,7 +98,7 @@ Istilah kunci menjaga bahasa seragam lintas dokumen. Definisi ringkas tampil di 
 | Tier | A kuat, B sedang, C lemah via TIER_THRESHOLDS |
 | Regime | trending/ranging/high_volatility/low_volatility dari Layer 1 |
 | Context | Status risk benchmark: BTC, IHSG+USDIDR, S&P+VIX+DXY |
-| Enrichment | Context de-rate; smart-money/accumulation/relative/fundamental display-only |
+| Enrichment | Context de-rate; accumulation/relative/fundamental display-only |
 | Followed trade | Trade snapshot dengan TP/SL aktif dipantau cron |
 | Journal parity | Setiap sinyal fresh actionable tercatat saat snapshot cron |
 | Calibration | Hit-rate historis per tier+regime, sampel minimal 30 |
@@ -215,7 +215,7 @@ Key terms keep language uniform across documents. Concise definitions appear bel
 | Tier | A strong, B medium, C weak via TIER_THRESHOLDS |
 | Regime | trending/ranging/high_volatility/low_volatility from Layer 1 |
 | Context | Benchmark risk status: BTC, IHSG+USDIDR, S&P+VIX+DXY |
-| Enrichment | Context de-rates; smart-money/accumulation/relative/fundamental display-only |
+| Enrichment | Context de-rates; accumulation/relative/fundamental display-only |
 | Followed trade | Snapshot trade with active TP/SL monitored via cron |
 | Journal parity | Each fresh actionable signal recorded at cron snapshot |
 | Calibration | Historical hit-rate per tier+regime, minimum sample 30 |

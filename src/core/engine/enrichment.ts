@@ -2,7 +2,6 @@ import type {
   Accumulation,
   Fundamentals,
   RelativeStrength,
-  SmartMoney,
   UnifiedAsset,
 } from "@/types/asset";
 import type { CryptoContext, IdxContext, UsContext } from "@/types/market";
@@ -17,6 +16,7 @@ import {
 import {
   normalizeYahooCandles,
   resampleCandlesToDaily,
+  type NormalizedYahooCandle,
 } from "@/core/market/candles";
 
 /** The window returns + display name of the benchmark an asset answers to
@@ -38,14 +38,16 @@ function benchmarkReturnsFor(
 }
 
 /** Cross-asset inputs for the enrichment chain. crypto/idx/usContext are
- *  universe-wide (computed once); smartMoney & fundamentals are this asset's own
- *  reads (the call site does the per-symbol lookup). fundamentals is browser-
- *  only (one extra fetch per asset) — the cron leaves it undefined. */
+ *  universe-wide (computed once); dailyCandles & fundamentals are this asset's
+ *  own reads (the call site does the per-symbol fetch). Both are browser-only
+ *  (the detail dialog); the cron leaves them undefined. */
 export interface EnrichmentInputs {
   cryptoContext?: CryptoContext;
   idxContext?: IdxContext;
   usContext?: UsContext;
-  smartMoney?: SmartMoney;
+  /** The asset's own closed Yahoo daily candles: the accumulation read needs
+   *  real daily volume, which hourly bars summed into days undercount. */
+  dailyCandles?: NormalizedYahooCandle[];
   fundamentals?: Fundamentals;
 }
 
@@ -69,8 +71,8 @@ export interface EnrichmentOptions {
  *
  * Pure & immutable: computeSignal stays per-asset, cache data is never
  * mutated, and the SAME asset reference comes back when nothing applied.
- * For equities the accumulation read is derived here from the asset's own
- * candles (normalize → resample to daily → derive; zero network, sub-ms).
+ * The accumulation read is derived here from the caller's daily candles;
+ * relative strength resamples the asset's own candles (zero network, sub-ms).
  */
 export function enrichAsset(
   asset: UnifiedAsset,
@@ -79,7 +81,7 @@ export function enrichAsset(
 ): UnifiedAsset {
   if (!asset.outlook) return asset;
 
-  const { cryptoContext, idxContext, usContext, smartMoney, fundamentals } =
+  const { cryptoContext, idxContext, usContext, dailyCandles, fundamentals } =
     inputs;
   const applyOptionalOverlays = options.applyOptionalOverlays ?? true;
   let outlook = asset.outlook;
@@ -95,8 +97,8 @@ export function enrichAsset(
     outlook = applyUsContext(outlook, asset, usContext);
   }
 
-  // The asset's daily candles feed BOTH the flow read (equities) and the
-  // relative-strength read (any benchmarked class) — resample once.
+  // Closes resampled from the asset's own candles feed the relative-strength
+  // read (any benchmarked class); volume there is too patchy for flow.
   const daily =
     applyOptionalOverlays && asset.quoteIndicators
       ? resampleCandlesToDaily(
@@ -105,14 +107,14 @@ export function enrichAsset(
       : [];
 
   // 2) Attach flow evidence for display.
-  const attachSmartMoney =
-    applyOptionalOverlays && asset.assetType === "crypto"
-      ? smartMoney
-      : undefined;
-  if (applyOptionalOverlays && supportsAccumulation(asset.assetType)) {
+  if (
+    applyOptionalOverlays &&
+    dailyCandles &&
+    supportsAccumulation(asset.assetType)
+  ) {
     // Attached even when the outlook is neutral — flow context is useful
     // pre-signal (the dialog shows the panel without a signal gate).
-    accumulation = deriveAccumulation(daily) ?? undefined;
+    accumulation = deriveAccumulation(dailyCandles) ?? undefined;
   }
 
   // 3) Attach relative strength vs the asset's own benchmark for display.
@@ -141,7 +143,6 @@ export function enrichAsset(
 
   if (
     outlook === asset.outlook &&
-    !attachSmartMoney &&
     !accumulation &&
     !relativeStrength &&
     !attachFundamentals
@@ -153,7 +154,6 @@ export function enrichAsset(
     ...asset,
     outlook,
     ...(attachFundamentals ? { fundamentals: attachFundamentals } : {}),
-    ...(attachSmartMoney ? { smartMoney: attachSmartMoney } : {}),
     ...(accumulation ? { accumulation } : {}),
     ...(relativeStrength ? { relativeStrength } : {}),
   };

@@ -39,7 +39,7 @@ flowchart LR
   HK --> API[src/services/api]
   HK --> SB[Klien Supabase]
   API --> CF["Pages Functions /api/*"]
-  API --> EXT[Hyperliquid dan CoinGecko langsung]
+  API --> EXT[CoinGecko langsung]
   CF --> UP[Yahoo, Fed, Workers AI]
   SB --> PGR[("Postgres: tabel dan RPC")]
   SB --> EF[Edge Functions]
@@ -127,7 +127,7 @@ Dialog aset `?symbol=` (`src/features/trading-plan/components/asset-detail-dialo
 |---|---|---|---|
 | Data aset | `asset-detail-dialog.tsx` | `useMarketData([simbol])` | RQ `asset-data` (biasanya sudah ada) |
 | Fundamental saham | `src/services/queries/use-fundamentals.ts` | `/api/yahoo/v10/finance/quoteSummary` (cache CF 6 jam) | RQ `["fundamentals", simbol]` (1 hari) |
-| Smart money kripto | `src/services/queries/use-smart-money.ts` → `src/services/api/hyperliquid.ts` | Langsung ke `api.hyperliquid.xyz/info` (`metaAndAssetCtxs`, satu panggilan untuk semua perp): funding (disetarakan 8 jam) dan open interest. Binance diblokir DNS ISP Indonesia dan menolak proxy Cloudflare | RQ `["smart-money", "hyperliquid"]` (30 menit) |
+| Riwayat harian (musiman dan akumulasi) | `src/services/queries/use-macro-context.ts` | `/api/yahoo/v8/finance/chart` harian sejak 2010; 60 candle tertutup terakhir dipakai akumulasi saham dan kripto | RQ `["daily-history", simbol]` (1 hari) |
 | Backtest | `src/features/trading-plan/hooks/use-asset-backtest.ts` | Web Worker `backtest.worker.ts` → `runBacktest` (exit scaleOut) | RQ `["asset-backtest", simbol, timeframe, dataUpdatedAt]` |
 | Bagikan setup | `src/features/trading-plan/hooks/use-share-setup.ts` | Canvas (`share-card.ts`), unduh atau share sistem | File gambar di perangkat user |
 | Tanya Sensei | `asset-detail-dialog.tsx` | `dispatch` konteks riset | Redux `ui.activeResearchContext` |
@@ -316,7 +316,7 @@ flowchart LR
   HK --> API[src/services/api]
   HK --> SB[Supabase client]
   API --> CF["Pages Functions /api/*"]
-  API --> EXT[Hyperliquid and CoinGecko direct]
+  API --> EXT[CoinGecko direct]
   CF --> UP[Yahoo, Fed, Workers AI]
   SB --> PGR[("Postgres: tables and RPCs")]
   SB --> EF[Edge Functions]
@@ -404,7 +404,7 @@ Asset dialog `?symbol=` (`src/features/trading-plan/components/asset-detail-dial
 |---|---|---|---|
 | Asset data | `asset-detail-dialog.tsx` | `useMarketData([symbol])` | RQ `asset-data` (usually already cached) |
 | Stock fundamentals | `src/services/queries/use-fundamentals.ts` | `/api/yahoo/v10/finance/quoteSummary` (CF cache 6 h) | RQ `["fundamentals", symbol]` (1 day) |
-| Crypto smart money | `src/services/queries/use-smart-money.ts` → `src/services/api/hyperliquid.ts` | Direct to `api.hyperliquid.xyz/info` (`metaAndAssetCtxs`, one call for every perp): funding (8-hour equivalent) and open interest. Indonesian ISPs block Binance by DNS and Binance refuses the Cloudflare proxy | RQ `["smart-money", "hyperliquid"]` (30 min) |
+| Daily history (seasonality and accumulation) | `src/services/queries/use-macro-context.ts` | `/api/yahoo/v8/finance/chart` daily since 2010; the last 60 closed candles feed stock and crypto accumulation | RQ `["daily-history", symbol]` (1 day) |
 | Backtest | `src/features/trading-plan/hooks/use-asset-backtest.ts` | Web Worker `backtest.worker.ts` → `runBacktest` (scaleOut exit) | RQ `["asset-backtest", symbol, timeframe, dataUpdatedAt]` |
 | Share setup | `src/features/trading-plan/hooks/use-share-setup.ts` | Canvas (`share-card.ts`), download or system share | Image file on the user device |
 | Ask Sensei | `asset-detail-dialog.tsx` | `dispatch` research context | Redux `ui.activeResearchContext` |

@@ -3,12 +3,13 @@ import { useQuery } from "@tanstack/react-query";
 import { useEconomicCalendar } from "./use-calendar-data";
 import { fetchYahooChartPeriod } from "@/services/api/yahoo-finance";
 import { fetchEtfFlows } from "@/services/api/etf-flows";
-import { normalizeYahooCandles } from "@/core/market/candles";
+import { closedCandlesForSignal, normalizeYahooCandles } from "@/core/market/candles";
 import { deriveSeasonality } from "@/core/engine/seasonality";
 import { calendarDate, nextCalendarCatalyst } from "@/features/economic-calendar/model/calendar";
 import { summarizeEtfFlows } from "@/features/market/model/etf-flows";
 import { getCurrencyCode } from "@/lib/country";
 import { BTC_HALVING_DATES, MSCI_INDEX_REVIEWS } from "@/constants/macro";
+import { ACCUMULATION } from "@/constants/signals";
 import type { UnifiedAsset } from "@/types/asset";
 
 const HOUR_MS = 3_600_000;
@@ -31,7 +32,8 @@ function eventCurrencies({ symbol, assetType }: Pick<UnifiedAsset, "symbol" | "a
  * Display-only macro and flow context for one asset: the next high-impact
  * release, month seasonality, US spot Bitcoin ETF flow (the crypto market flow,
  * shown on every crypto asset), halving cycle day and the next MSCI review.
- * Nothing here feeds the engine.
+ * The same daily history also hands back the last closed daily candles for
+ * the dialog's accumulation read. Nothing here feeds the engine.
  */
 export function useMacroContext(asset?: Pick<UnifiedAsset, "symbol" | "assetType">) {
   const [now, setNow] = useState(() => Date.now());
@@ -50,8 +52,8 @@ export function useMacroContext(asset?: Pick<UnifiedAsset, "symbol" | "assetType
   const assetType = asset?.assetType;
   const crypto = assetType === "crypto";
 
-  const { data: seasonality } = useQuery({
-    queryKey: ["seasonality", symbol],
+  const { data: daily } = useQuery({
+    queryKey: ["daily-history", symbol],
     enabled: !!symbol,
     staleTime: DAY_MS,
     queryFn: async () => {
@@ -60,7 +62,15 @@ export function useMacroContext(asset?: Pick<UnifiedAsset, "symbol" | "assetType
       if (!result || result.meta.dataGranularity !== "1d") return null;
       const candles = normalizeYahooCandles(result.indicators?.quote?.[0], result.timestamp, { requireTimestamps: true });
       const today = new Date();
-      return deriveSeasonality(candles, today.getUTCMonth(), today.getUTCFullYear());
+      // The live session's bar carries partial volume, so the flow read skips it.
+      const closed = closedCandlesForSignal(candles, {
+        interval: "1d",
+        regularSessionEnd: result.meta.currentTradingPeriod?.regular?.end,
+      });
+      return {
+        seasonality: deriveSeasonality(candles, today.getUTCMonth(), today.getUTCFullYear()),
+        flowCandles: closed.slice(-ACCUMULATION.WINDOW_DAYS),
+      };
     },
   });
 
@@ -85,12 +95,14 @@ export function useMacroContext(asset?: Pick<UnifiedAsset, "symbol" | "assetType
       nextEvent: nextEvent && { title: nextEvent.title, timestamp: nextEvent.timestamp!, country: nextEvent.country },
       /** A high-impact release inside the next 24 hours. */
       eventSoon: !!nextEvent && nextEvent.timestamp! - now <= DAY_MS,
-      seasonality: seasonality ?? null,
+      seasonality: daily?.seasonality ?? null,
+      /** Closed Yahoo daily candles for the accumulation read (undefined while loading). */
+      dailyCandles: daily?.flowCandles,
       etfFlow: crypto && etf ? { asset: "BTC", ...etf } : null,
       halving: crypto ? { date: lastHalving, days: Math.floor((now - Date.parse(`${lastHalving}T00:00:00Z`)) / DAY_MS) } : null,
       msciReview: assetType === "id-stock" ? (MSCI_INDEX_REVIEWS.find((review) => review.effective >= today) ?? null) : null,
     };
-  }, [asset, assetType, crypto, etfDays, nextMonthEvents, now, seasonality, thisMonthEvents]);
+  }, [asset, assetType, crypto, daily, etfDays, nextMonthEvents, now, thisMonthEvents]);
 }
 
 export type MacroContext = ReturnType<typeof useMacroContext>;

@@ -116,15 +116,15 @@ test("isNeutralFlow recognizes only the neutral label", async () => {
   assert.equal(isNeutralFlow("Accumulation"), false);
 });
 
-test("supportsAccumulation gates volume-reliable equities only", async () => {
+test("supportsAccumulation gates classes with real daily volume", async () => {
   const { supportsAccumulation } = await loadModule(
     "/src/core/engine/accumulation.ts",
   );
-  // Equities with reliable daily volume — flow read applies.
+  // Real daily volume (stocks, crypto) — flow read applies.
   assert.equal(supportsAccumulation("id-stock"), true);
   assert.equal(supportsAccumulation("us-stock"), true);
-  // Crypto uses smart-money; forex has no real volume; commodity is too patchy.
-  assert.equal(supportsAccumulation("crypto"), false);
+  assert.equal(supportsAccumulation("crypto"), true);
+  // Forex has no real volume; commodity is too patchy.
   assert.equal(supportsAccumulation("forex"), false);
   assert.equal(supportsAccumulation("commodity"), false);
 });

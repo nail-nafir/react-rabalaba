@@ -32,7 +32,7 @@ Coverage terkonsentrasi di pure core (engine, follow-trade, discovery, alerts, p
 #### Prioritas sedang
 
 5. **`yahoo-adapter.test.mjs`** — Test full path `adaptYahooChart` dengan fixture `YahooChartResult` (detectAssetType, faktor resample HTF, baseline crypto versus equity, fallback `createUnavailableSignal`).
-6. **`react-query-key.test.mjs`** — Test stabilitas query key (dominance baked ke crypto context, `usePeriodCandles` Infinity, `useSmartMoney` plain object). Butuh setup test react-query.
+6. **`react-query-key.test.mjs`** — Test stabilitas query key (dominance baked ke crypto context, `usePeriodCandles` Infinity). Butuh setup test react-query.
 7. **`recharts-memo.test.mjs`** (jsdom) — Test anti cascade-render chart dengan props identity-stable (regresi tabel histori dan dashboard jurnal).
 
 #### Prioritas rendah
@@ -123,7 +123,7 @@ Coverage concentrates on the pure core (engine, follow-trade, discovery, alerts,
 #### Medium priority
 
 5. **`yahoo-adapter.test.mjs`** — Test the full `adaptYahooChart` path with a `YahooChartResult` fixture (detectAssetType, HTF resample factor, crypto-versus-equity baseline, `createUnavailableSignal` fallback).
-6. **`react-query-key.test.mjs`** — Test query-key stability (dominance baked into crypto context, `usePeriodCandles` Infinity, `useSmartMoney` plain object). Requires a react-query test setup.
+6. **`react-query-key.test.mjs`** — Test query-key stability (dominance baked into crypto context, `usePeriodCandles` Infinity). Requires a react-query test setup.
 7. **`recharts-memo.test.mjs`** (jsdom) — Test chart components against cascade renders with identity-stable props (history-table and journal-dashboard regression).
 
 #### Low priority

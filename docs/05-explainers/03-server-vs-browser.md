@@ -44,7 +44,7 @@ Status verifikasi: 2026-09-16 | Verification status: 2026-09-16 — pointer ring
 
 ### 5. Jalur market
 
-- Browser: Yahoo melalui proxy `/api/yahoo` (crumb/cookie gating hanya dapat dilakukan proxy); CoinGecko `/global` + `/coins/markets` dan posisi derivatif Hyperliquid langsung ke upstream memakai IP pengunjung (CORS terbuka, tidak diblokir ISP Indonesia seperti Binance).
+- Browser: Yahoo melalui proxy `/api/yahoo` (crumb/cookie gating hanya dapat dilakukan proxy); CoinGecko `/global` + `/coins/markets` langsung ke upstream memakai IP pengunjung.
 - Auto-journal/daily-summary (Deno): default melalui `/api/yahoo` agar snapshot candle sama dengan web; override via `YAHOO_PROXY_BASE`.
 - Asset-discovery (Deno): Yahoo melalui `/api/yahoo` (override via `DISCOVERY_PROXY_BASE`), volume kripto langsung dari Hyperliquid (gratis, tanpa key, tidak diblokir geo).
 - Konsekuensi: rate limit upstream produksi terutama dipicu robot cron via proxy; browser direct memakai kuota per pengunjung; cache proxy fresh/stale/error menahan spam request.
@@ -108,7 +108,7 @@ flowchart LR
 
 ### 5. Market path
 
-- Browser: Yahoo through the `/api/yahoo` proxy (crumb/cookie gating only the proxy can perform); CoinGecko `/global` + `/coins/markets` and Hyperliquid derivatives positioning direct to upstream on visitor IP (CORS-open, not blocked by Indonesian ISPs the way Binance is).
+- Browser: Yahoo through the `/api/yahoo` proxy (crumb/cookie gating only the proxy can perform); CoinGecko `/global` + `/coins/markets` direct to upstream on visitor IP.
 - Auto-journal/daily-summary (Deno): default through `/api/yahoo` so candle snapshots match the web; override via `YAHOO_PROXY_BASE`.
 - Asset-discovery (Deno): Yahoo through `/api/yahoo` (override via `DISCOVERY_PROXY_BASE`), crypto volume straight from Hyperliquid (free, keyless, not geo-blocked).
 - Consequence: production upstream rate limits come mainly from cron robots via proxy; direct browser calls use per-visitor quota; fresh/stale/error proxy caches contain request spam.

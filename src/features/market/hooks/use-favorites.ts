@@ -21,7 +21,7 @@ const clean = (symbol: string) => symbol.trim().toUpperCase();
 // (filteredData, displayFavCount) + useMarketData(favoriteSymbols) — an unstable
 // identity there churns the screener every render and, under a burst of
 // re-renders (e.g. opening/closing the license dialog), spirals react-query's
-// structural sharing into a page-unresponsive render loop. See [[use-smart-money]].
+// structural sharing into a page-unresponsive render loop.
 const EMPTY_SYMBOLS: string[] = [];
 
 export function useFavorites() {

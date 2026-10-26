@@ -33,7 +33,7 @@ flowchart TD
 ```
 
 - API menyediakan chart Yahoo, dominance, derivatives, dan episode server.
-- Adapter menormalkan candle, quote, dominance, dan positioning.
+- Adapter menormalkan candle, quote, dan dominance.
 - Cache menyimpan hasil per simbol dengan interval 5 menit default.
 - Engine menghitung sinyal lalu UI menampilkan tabel dan dialog.
 
@@ -42,10 +42,9 @@ flowchart TD
 |---|---|---|
 | `client › fetcher` | HTTP shared plus timeout | Direct fetch |
 | `coingecko › dominance` | Global plus markets | Direct visitor |
-| `hyperliquid › contexts` | Funding (setara 8 jam), OI | Direct visitor |
 
 - Yahoo chart, search, dan fundamentals melewati proxy `/api/yahoo`.
-- CoinGecko dan Hyperliquid dari browser memakai IP visitor langsung.
+- CoinGecko dari browser memakai IP visitor langsung.
 - Cron memakai proxy agar cache warm dan traffic rendah.
 
 ### Adapter Dan Hooks
@@ -59,7 +58,7 @@ flowchart TD
 |---|---|---|
 | `useMarketData › query` | asset-data per simbol | 30 menit, shared key |
 | `useDominance › query` | dominance global | 30 menit, memo konteks |
-| `useSmartMoney › query` | smart-money per simbol | 30 menit, maks 40 simbol |
+| `useMacroContext › query` | daily-history per simbol | 1 hari; musiman dan candle harian tertutup untuk akumulasi di dialog |
 
 - Default global adalah stale 5 menit, retry 1, tanpa refetch fokus window.
 - Episode memakai polling 60 detik dengan refetch saat mount dan fokus.
@@ -123,7 +122,7 @@ flowchart TD
 ```
 
 - APIs supply Yahoo charts, dominance, derivatives, and server episodes.
-- Adapters normalize candles, quotes, dominance, and positioning.
+- Adapters normalize candles, quotes, and dominance.
 - Cache stores per-symbol results with 5-minute default interval.
 - Engine computes signals then UI renders tables and dialogs.
 
@@ -132,10 +131,9 @@ flowchart TD
 |---|---|---|
 | `client › fetcher` | Shared HTTP plus timeout | Direct fetch |
 | `coingecko › dominance` | Global plus markets | Direct visitor |
-| `hyperliquid › contexts` | Funding (8-hour equivalent), OI | Direct visitor |
 
 - Yahoo charts, search, and fundamentals pass `/api/yahoo` proxy.
-- Browser CoinGecko and Hyperliquid use direct visitor IP.
+- Browser CoinGecko uses direct visitor IP.
 - Cron uses proxy for warm cache with low traffic.
 
 ### Adapters And Hooks
@@ -149,7 +147,7 @@ flowchart TD
 |---|---|---|
 | `useMarketData › query` | asset-data per symbol | 30 min, shared key |
 | `useDominance › query` | global dominance | 30 min, memo context |
-| `useSmartMoney › query` | smart-money per symbol | 30 min, max 40 symbols |
+| `useMacroContext › query` | daily-history per symbol | 1 day; seasonality and closed daily candles for the dialog's accumulation |
 
 - Global default is 5-minute stale, retry 1, no window-focus refetch.
 - Episodes use 60-second polling with mount and focus refetch.

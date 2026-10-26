@@ -52,7 +52,6 @@ Total 45 file / 422 case terdistribusi ke 7 area. Konsentrasi terbesar berada di
 | `signal-engine.test.mjs` | Closed-candle gate, regime, gate tren MTF v7 dan anchor, parity production/backtest, ratchet scaleOut, gross/net R |
 | `signal-episode.test.mjs` | Episode sinyal v5, blok episode, re-arm |
 | `signal-suppressed.test.mjs` | Flag suppressed, invariant suppressed-menuju-neutral |
-| `smart-money.test.mjs` | Mapping perp (termasuk suffix angka Yahoo), positioning OI/funding, nudge bounded |
 | `us-context.test.mjs` | Risk state S&P/VIX/DXY, de-rate counter-trend |
 
 #### automation (6 file)
@@ -182,7 +181,6 @@ The total of 45 files / 422 cases spreads across 7 areas. The largest concentrat
 | `signal-engine.test.mjs` | Closed-candle gates, regime, v7 MTF trend gate plus anchors, production/backtest parity, scaleOut ratchet, gross/net R |
 | `signal-episode.test.mjs` | Signal episodes v5, episode blocks, re-arm |
 | `signal-suppressed.test.mjs` | Suppressed flag, suppressed-to-neutral invariant |
-| `smart-money.test.mjs` | Perp mapping (including Yahoo numeric suffixes), OI/funding positioning, bounded nudge |
 | `us-context.test.mjs` | S&P/VIX/DXY risk state, counter-trend de-rate |
 
 #### automation (6 files)

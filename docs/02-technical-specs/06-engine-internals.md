@@ -64,8 +64,7 @@ flowchart LR
 | `calculateEMA › smoothing` | Faktor 2 per period+1 |
 | `calculateMACD › lines` | Fast 12 slow 26 signal 9 |
 
-- Smart-money membaca OI, funding 0.0005, dan rasio 2.0.
-- Akumulasi memakai 15 candle daily dengan gate volume 30 persen.
+- Akumulasi membaca 60 candle harian tertutup (minimal 15) dengan gate volume 30 persen.
 - Relative strength memakai band 1.0 persen dan skala 5.0 persen.
 
 ### Backtest Dan Kalibrasi
@@ -143,8 +142,7 @@ flowchart LR
 | `calculateEMA › smoothing` | Factor 2 per period+1 |
 | `calculateMACD › lines` | Fast 12 slow 26 signal 9 |
 
-- Smart money reads OI, 0.0005 funding, and 2.0 ratio.
-- Accumulation uses 15 daily candles with 30-percent volume gate.
+- Accumulation reads 60 closed daily candles (at least 15) with a 30-percent volume gate.
 - Relative strength uses 1.0-percent band and 5.0-percent scale.
 
 ### Backtest And Calibration

@@ -59,7 +59,6 @@ export function buildAssetResearchContext({
     outlook: asset.outlook,
     tradingPlan: asset.tradingPlan,
     overlays: {
-      smartMoney: asset.smartMoney,
       accumulation: asset.accumulation,
       relativeStrength: asset.relativeStrength,
       fundamentals: asset.fundamentals,
@@ -129,7 +128,6 @@ export function buildTradeResearchContext({
     outlook: asset?.outlook ?? null,
     tradingPlan,
     overlays: {
-      smartMoney: asset?.smartMoney,
       accumulation: asset?.accumulation,
       relativeStrength: asset?.relativeStrength,
       fundamentals: asset?.fundamentals,

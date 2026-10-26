@@ -184,10 +184,13 @@ export const RELATIVE_STRENGTH = {
   INLINE_BAND_PCT: 1.0,
 };
 
-/** Accumulation/distribution flow scoring for equities (US & ID stocks).
- *  Derived from DAILY candles only — intraday Yahoo volume is patchy (lunch
- *  break / partial last bar on .JK), so daily is the only stable flow unit. */
+/** Accumulation/distribution flow scoring (US & ID stocks, crypto).
+ *  Derived from Yahoo's own DAILY candles only: intraday Yahoo volume is patchy
+ *  (about half of crypto 1h bars carry no volume, .JK has lunch and auction
+ *  gaps), so hourly bars summed into days undercount by a varying amount. */
 export const ACCUMULATION = {
+  /** Closed daily candles read, matching the 60-day swing history. */
+  WINDOW_DAYS: 60,
   /** Minimum daily candles for a meaningful flow read (~3 trading weeks). */
   MIN_DAILY_CANDLES: 15,
   /** Chaikin Money Flow period (industry standard). */
@@ -213,15 +216,4 @@ export const ACCUMULATION = {
     upDownVolume: 0.15,
     spikeBias: 0.15,
   },
-};
-
-/** Crypto "smart money" (derivatives positioning). Funding/OI/long-short are
- *  CONTRARIAN at extremes — the crowded side is the one that gets squeezed. */
-export const SMART_MONEY = {
-  /** |OI change| over the window that counts as a meaningful build/unwind. */
-  OI_DELTA_THRESHOLD: 0.03,
-  /** Funding rate (per 8h) magnitude considered an overcrowding extreme. */
-  FUNDING_EXTREME: 0.0005,
-  /** Global long/short account ratio considered crowded (and its inverse). */
-  LS_EXTREME: 2.0,
 };

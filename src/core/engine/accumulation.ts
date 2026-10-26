@@ -4,7 +4,7 @@ import { ACCUMULATION } from "@/constants/signals";
 import { calculateADDelta, calculateCMF, calculateMFI } from "./indicators";
 
 /** Label that means "no directional flow read" — used to keep UI color in
- *  sync (mirrors NEUTRAL_POSITIONING_LABEL in smart-money.ts). */
+ *  sync. */
 export const NEUTRAL_FLOW_LABEL = "Neutral flow";
 
 /** True when the flow read has no directional lean (color should be muted). */
@@ -13,11 +13,13 @@ export function isNeutralFlow(label: string): boolean {
 }
 
 /** Asset classes whose daily volume is reliable enough for a flow read.
- *  Crypto uses smart-money (derivatives) instead; forex has no real Yahoo
- *  volume; commodity (futures roll) is too patchy to trust. */
+ *  Forex has no real Yahoo volume; commodity (futures roll) is too patchy to
+ *  trust. Crypto daily volume is CoinMarketCap's cross-venue aggregate:
+ *  complete, but it includes unregulated venues, so read it as a rough proxy. */
 export const ACCUMULATION_ASSET_TYPES: ReadonlySet<AssetType> = new Set([
   "id-stock",
   "us-stock",
+  "crypto",
 ]);
 
 /** True when the accumulation flow-read applies to this asset class. */
@@ -26,8 +28,8 @@ export function supportsAccumulation(assetType: AssetType): boolean {
 }
 
 /**
- * Accumulation/distribution flow-read from daily OHLCV — works on any equity
- * with reliable daily volume (US & ID stocks). The Indonesian "bandarmology"
+ * Accumulation/distribution flow-read from daily OHLCV — works on any market
+ * with reliable daily volume (US & ID stocks, crypto). The Indonesian "bandarmology"
  * idea (reading who is quietly building or unwinding a position) asks the same
  * question; CMF/MFI/A-D were in fact built for equities.
  *

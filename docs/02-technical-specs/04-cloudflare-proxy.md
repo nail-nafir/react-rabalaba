@@ -52,17 +52,15 @@ flowchart TD
 flowchart TD
   B[Browser] --> YP[Yahoo Proxy]
   B --> CGD[CoinGecko Direct]
-  B --> HLD[Hyperliquid Direct]
   C[Cron] --> P[Cloudflare Proxy]
   C --> HLC[Hyperliquid Direct]
   P --> Y[Yahoo Upstream]
   YP --> Y
   CGD --> CG
-  BND --> BN
 ```
 
 - Browser memakai proxy Yahoo karena gating crumb.
-- Browser direct ke CoinGecko dan Hyperliquid via IP visitor. Route Binance dihapus 2026-10-26 karena Binance menolak proxy Cloudflare (403) dan ISP Indonesia memblokirnya lewat DNS.
+- Browser direct ke CoinGecko via IP visitor. Cron asset-discovery memanggil Hyperliquid langsung. Route Binance dihapus 2026-10-26 karena Binance menolak proxy Cloudflare (403) dan ISP Indonesia memblokirnya lewat DNS.
 - Cron memakai proxy untuk semua upstream agar cache warm.
 - Split menghindari rate-limit IP shared Cloudflare.
 
@@ -117,17 +115,15 @@ flowchart TD
 flowchart TD
   B[Browser] --> YP[Yahoo Proxy]
   B --> CGD[CoinGecko Direct]
-  B --> HLD[Hyperliquid Direct]
   C[Cron] --> P[Cloudflare Proxy]
   C --> HLC[Hyperliquid Direct]
   P --> Y[Yahoo Upstream]
   YP --> Y
   CGD --> CG
-  BND --> BN
 ```
 
 - Browser uses Yahoo proxy because of crumb gating.
-- Browser calls CoinGecko and Hyperliquid direct via visitor IP. The Binance route was removed on 2026-10-26 because Binance refuses the Cloudflare proxy (403) and Indonesian ISPs block it by DNS.
+- Browser calls CoinGecko direct via visitor IP. The asset-discovery cron calls Hyperliquid direct. The Binance route was removed on 2026-10-26 because Binance refuses the Cloudflare proxy (403) and Indonesian ISPs block it by DNS.
 - Cron uses proxy for all upstreams for warm cache.
 - Split avoids shared Cloudflare IP rate limits.
 

@@ -101,7 +101,7 @@ Sumber implementasi: [engine sinyal](../../src/core/engine/signals.ts), [adapter
 - Grade/strength tidak dijadikan filter: replay 2 tahun menunjukkan win rate setiap grade setara (36–40%) dan grade A tidak lebih baik setelah biaya.
 - Kekuatan = `round(|skor| × 100)`; tier A ≥80, B ≥60, C di bawahnya.
 - Konteks benchmark BTC/IHSG/S&P dapat menurunkan skor dan kekuatan berlawanan menjadi 60% lalu menghitung tier ulang; penurunan tersebut tidak membalik atau menyembunyikan arah mentah.
-- Smart money, fundamental, akumulasi, dan relative strength pada jalur utama sebagai informasi tambahan, bukan pemicu entry.
+- Fundamental, akumulasi, dan relative strength pada jalur utama sebagai informasi tambahan, bukan pemicu entry.
 - Selama trade aktif, harga, indikator, kekuatan, tier, dan konteks boleh berubah; badge arah dan setup mengikuti episode tercatat.
 - Label risiko berasal dari penalti analisis: data belum siap +2, arah mentah netral +1, volume tidak andal +1, melawan tren +2, kekuatan <50 +2 atau <75 +1; ATR relatif harga menambah +1 pada batas sedang atau +2 pada batas tinggi; arah nonnetral bervolume andal tanpa lonjakan +1; risiko rendah total ≤1 dan kekuatan ≥75, sedang total ≤3 dan kekuatan ≥50, sisanya tinggi; label tersebut tidak mengubah SL snapshot trade aktif.
 
@@ -202,7 +202,7 @@ Server memeriksa syarat berikut sebelum mencatat trade baru:
 - State episode gagal dibaca / snapshot rusak: label Tidak tersedia tanpa setup buatan; gunakan Coba lagi; kegagalan satu API informasi tambahan hanya memengaruhi informasi tersebut.
 - Penulisan jurnal gagal: perubahan gagal tanpa event Discord dan tanpa aktivasi state rekonsiliasi; penulisan trade dan state terpisah; bila persistensi state gagal, publikasi browser dapat tertinggal sampai rekonsiliasi berikutnya.
 - Discord gagal: jurnal yang berhasil tetap sah; alert entry membawa snapshot entry/TP/SL awal yang sama; alert exit membawa hasil tercatat; pengiriman best-effort tanpa antrean permanen; HTTP 429 mendapat satu retry jika waktu tunggu dalam batas 12 detik; kegagalan batch menghentikan sisa pengiriman pada run tersebut; webhook yang belum dikonfigurasi berarti tidak ada pesan terkirim.
-- Dialog market dan jurnal memasang query serta analisis detail hanya selama terbuka; screener melewati smart money, akumulasi, dan relative strength yang tidak tampil pada tabel.
+- Dialog market dan jurnal memasang query serta analisis detail hanya selama terbuka; screener melewati akumulasi dan relative strength yang tidak tampil pada tabel.
 - Backtest aset terpilih memakai engine yang sama dalam Web Worker; cache mengikuti simbol, timeframe, dan `dataUpdatedAt`; worker dihentikan setelah selesai, gagal, atau dialog ditutup.
 - Refresh mempertahankan halaman tabel; filter, pencarian, dan sorting kembali ke halaman pertama; halaman dibatasi ke hasil yang tersedia; API aset gagal tidak menghapus favorit tersimpan.
 - State UI/filter/auth dikelola Redux pada proyek react-rabalaba; tidak memakai Zustand untuk state tersebut.
@@ -313,7 +313,7 @@ Implementation sources: [signal engine](../../src/core/engine/signals.ts), [Yaho
 - Grade/strength is not a filter: a 2-year replay shows every grade wins at a similar rate (36–40%) and grade A is not better after costs.
 - Strength is `round(|score| × 100)`; tier A ≥80, B ≥60, C below.
 - BTC/IHSG/S&P benchmark context can reduce opposing score and strength to 60% and recalculate tier; the reduction never reverses or hides raw direction.
-- Smart money, fundamentals, accumulation, and relative strength on the canonical path provide supporting information, not entry triggers.
+- Fundamentals, accumulation, and relative strength on the canonical path provide supporting information, not entry triggers.
 - During an active trade, price, indicators, strength, tier, and context can change; direction badge and setup follow the recorded episode.
 - Risk-label penalties are: data not ready +2, raw neutral +1, unreliable volume +1, counter-trend +2, strength <50 adds +2 or <75 adds +1; ATR/price adds +1 at moderate bounds or +2 at high bounds; directional reliable-volume signal without spike +1; low needs total ≤1 and strength ≥75, medium total ≤3 and strength ≥50, else high; the label never changes the active trade snapshot SL.
 
@@ -414,7 +414,7 @@ Before recording a trade, the server checks:
 - Failed episode read / malformed snapshot: Unavailable with no fabricated setup; use Retry; failure of an optional information API affects only that information.
 - Failed journal write: the failed change produces no Discord event and activates no reconciled state; trade and state writes stay separate; when state persistence fails, browser publication can lag until the next reconciliation.
 - Failed Discord delivery: a successful journal record stays valid; entry alerts carry the same entry/TP/initial-SL snapshot; exit alerts carry the recorded outcome; delivery is best effort with no durable retry queue; HTTP 429 gets one retry when the wait fits within 12 seconds; a failed batch stops remaining deliveries in that run; no configured webhook means no message is sent.
-- Market and journal dialogs mount detail queries and analysis only while open; the screener skips smart money, accumulation, and relative strength absent from the table.
+- Market and journal dialogs mount detail queries and analysis only while open; the screener skips accumulation and relative strength absent from the table.
 - The selected-asset backtest runs the same engine in a Web Worker; cache follows symbol, timeframe, and candle `dataUpdatedAt`; the worker terminates on completion, failure, or dialog closure.
 - Refresh retains the table page; filters, search, and sorting reset to page one; pages clamp to available results; asset API failures never remove stored favorites.
 - UI/filter/auth state uses Redux in the react-rabalaba project; Zustand serves no such role.
