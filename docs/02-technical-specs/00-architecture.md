@@ -61,7 +61,7 @@ edge-engine.ts facade
 - Browser memakai proxy `/api/yahoo` untuk Yahoo dan direct untuk global plus derivatives.
 - Cron memakai proxy Cloudflare agar cache tetap warm dan traffic rendah.
 - Engine proxy berada di `proxy.ts › proxyJsonGet` dengan 3 route.
-- Route mencakup yahoo dan binance di `functions/api/`.
+- Route mencakup yahoo, kalender, ETF flow, dan chat di `functions/api/`.
 
 ### Keamanan Server
 - Premium dan admin diperiksa via `is_premium`, `is_admin`, `is_owner` di Postgres.
@@ -137,7 +137,7 @@ edge-engine.ts facade
 - Browser uses `/api/yahoo` proxy for Yahoo and direct for global plus derivatives.
 - Cron uses Cloudflare proxy to keep cache warm with low traffic.
 - Proxy engine lives in `proxy.ts › proxyJsonGet` with 3 routes.
-- Routes cover yahoo and binance under `functions/api/`.
+- Routes cover yahoo, calendar, ETF flow and chat under `functions/api/`.
 
 ### Server Enforcement
 - Premium and admin are checked via `is_premium`, `is_admin`, `is_owner` in Postgres.

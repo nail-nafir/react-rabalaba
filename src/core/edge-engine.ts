@@ -59,10 +59,9 @@ export type { JournalTradeRow } from "@/types/journal";
 // Asset auto-discovery: the pure ranking/mapping/plan/format core the daily
 // asset-discovery cron wires fetch + DB around (same split as auto-journal).
 export {
-  parseBinance24h,
+  parseHyperliquidVolumes,
   parseYahooScreener,
   parseYahooSearch,
-  binancePerpBase,
   rankCryptoCandidates,
   rankUsCandidates,
   rankIdCandidates,

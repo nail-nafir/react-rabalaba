@@ -39,7 +39,7 @@ flowchart LR
   HK --> API[src/services/api]
   HK --> SB[Klien Supabase]
   API --> CF["Pages Functions /api/*"]
-  API --> EXT[Binance dan CoinGecko langsung]
+  API --> EXT[Hyperliquid dan CoinGecko langsung]
   CF --> UP[Yahoo, Fed, Workers AI]
   SB --> PGR[("Postgres: tabel dan RPC")]
   SB --> EF[Edge Functions]
@@ -234,7 +234,7 @@ flowchart TD
   CRON -->|"tiap jam"| DS[daily-summary]
   CRON -->|"05.30 WIB"| AD[asset-discovery]
   AJ --> PX["/api/yahoo chart 60d/1h"]
-  AD --> PX2["/api/binance dan /api/yahoo screener"]
+  AD --> PX2["Hyperliquid info dan /api/yahoo screener"]
   AJ --> T1[(journal_trades)]
   AJ --> T2[(journal_signal_states)]
   AD --> T3[(journal_assets)]
@@ -248,7 +248,7 @@ flowchart TD
 |---|---|---|---|
 | auto-journal | `supabase/functions/auto-journal/index.ts` + core `src/core/automation/auto-journal-core.ts` | `journal_settings`, `journal_trades` (open), `journal_signal_states`, `journal_assets` (aktif), chart via proxy | `journal_trades` (insert, update TP/close), `journal_signal_states` (upsert), slot `journal_settings.last_run_at` via RPC `claim_auto_journal_slot`, Discord |
 | daily-summary | `supabase/functions/daily-summary/index.ts` | `journal_settings`, `journal_trades` | Stamp rekap di `journal_settings`, Discord |
-| asset-discovery | `supabase/functions/asset-discovery/index.ts` + core `asset-discovery-core.ts` | `journal_settings`, `journal_assets`, `journal_trades` (open); Binance 24h, Yahoo most actives, screener IDX via proxy | `journal_assets` (insert, reactivate, refresh, prune), `journal_settings.discovery_last_run_at`, Discord |
+| asset-discovery | `supabase/functions/asset-discovery/index.ts` + core `asset-discovery-core.ts` | `journal_settings`, `journal_assets`, `journal_trades` (open); volume perp Hyperliquid (langsung), Yahoo most actives, screener IDX via proxy | `journal_assets` (insert, reactivate, refresh, prune), `journal_settings.discovery_last_run_at`, Discord |
 
 - Engine yang dipakai cron sama dengan browser: `src/core/edge-engine.ts` dibundel ke `_engine.mjs` oleh `npm run build:edge`.
 - Jadwal ada di `supabase/schedule-*.sql`; detail gating di `05-edge-functions.md`.
@@ -316,7 +316,7 @@ flowchart LR
   HK --> API[src/services/api]
   HK --> SB[Supabase client]
   API --> CF["Pages Functions /api/*"]
-  API --> EXT[Binance and CoinGecko direct]
+  API --> EXT[Hyperliquid and CoinGecko direct]
   CF --> UP[Yahoo, Fed, Workers AI]
   SB --> PGR[("Postgres: tables and RPCs")]
   SB --> EF[Edge Functions]
@@ -511,7 +511,7 @@ flowchart TD
   CRON -->|"hourly"| DS[daily-summary]
   CRON -->|"05.30 WIB"| AD[asset-discovery]
   AJ --> PX["/api/yahoo 60d/1h chart"]
-  AD --> PX2["/api/binance and /api/yahoo screener"]
+  AD --> PX2["Hyperliquid info and /api/yahoo screener"]
   AJ --> T1[(journal_trades)]
   AJ --> T2[(journal_signal_states)]
   AD --> T3[(journal_assets)]
@@ -525,7 +525,7 @@ flowchart TD
 |---|---|---|---|
 | auto-journal | `supabase/functions/auto-journal/index.ts` + core `src/core/automation/auto-journal-core.ts` | `journal_settings`, `journal_trades` (open), `journal_signal_states`, `journal_assets` (active), charts via proxy | `journal_trades` (insert, TP/close update), `journal_signal_states` (upsert), slot `journal_settings.last_run_at` via RPC `claim_auto_journal_slot`, Discord |
 | daily-summary | `supabase/functions/daily-summary/index.ts` | `journal_settings`, `journal_trades` | Recap stamps in `journal_settings`, Discord |
-| asset-discovery | `supabase/functions/asset-discovery/index.ts` + core `asset-discovery-core.ts` | `journal_settings`, `journal_assets`, `journal_trades` (open); Binance 24h, Yahoo most actives, IDX screener via proxy | `journal_assets` (insert, reactivate, refresh, prune), `journal_settings.discovery_last_run_at`, Discord |
+| asset-discovery | `supabase/functions/asset-discovery/index.ts` + core `asset-discovery-core.ts` | `journal_settings`, `journal_assets`, `journal_trades` (open); Hyperliquid perp volume (direct), Yahoo most actives, IDX screener via proxy | `journal_assets` (insert, reactivate, refresh, prune), `journal_settings.discovery_last_run_at`, Discord |
 
 - The cron runs the same engine as the browser: `src/core/edge-engine.ts` is bundled into `_engine.mjs` by `npm run build:edge`.
 - Schedules live in `supabase/schedule-*.sql`; gating details are in `05-edge-functions.md`.

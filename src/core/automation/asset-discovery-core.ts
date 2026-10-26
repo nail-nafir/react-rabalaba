@@ -1,6 +1,6 @@
 /**
  * Pure decision core for the asset-discovery cron. Given the raw high-volume
- * feeds (Binance futures quote volume, Yahoo most-actives screeners) and the
+ * feeds (Hyperliquid perp volume, Yahoo most-actives screeners) and the
  * current journal_assets rows, it decides what to INSERT (new auto assets),
  * REACTIVATE / REFRESH (rediscovered auto rows) and PRUNE (stale auto rows) —
  * NO fetch, NO DB, NO Date.now (the caller passes `nowIso`), so it is fully
@@ -19,6 +19,7 @@ export type DiscoveryMarket = "crypto" | "us-stock" | "id-stock";
 export type DiscoveryReason =
   | "coingecko-trending"
   | "binance-volume"
+  | "hyperliquid-volume"
   | "yahoo-day-gainers"
   | "yahoo-most-actives"
   | "idx-most-actives";
@@ -33,8 +34,8 @@ export interface RawCandidate {
   /** Position within its source list (0 = hottest) — candidates are consumed
    *  in array order, so ranking IS the order rank* functions emit. */
   rank: number;
-  /** Source USD price when the feed provides one (Binance last price, per
-   *  unit) — cross-checked against the resolved Yahoo chart to catch a
+  /** Source USD price when the feed provides one (Hyperliquid mark price,
+   *  per coin) — cross-checked against the resolved Yahoo chart to catch a
    *  wrong-coin resolution. */
   sourcePriceUsd?: number;
 }
@@ -44,28 +45,35 @@ export interface RawCandidate {
  * (a malformed/changed payload → null, which marks the source as failed
  * upstream instead of throwing mid-run). Kept here so they're unit-tested. */
 
-export interface BinanceTicker24h {
-  symbol: string;
+export interface PerpVolume {
+  base: string;
+  /** 24h notional volume in USD. */
   quoteVolume: number;
-  /** Last trade price of the contract (a 1000× perp quotes 1000 units). */
-  lastPrice?: number;
+  /** Per-coin mark price in USD (a 1000× contract divided back). */
+  priceUsd?: number;
 }
 
-/** Binance /fapi/v1/ticker/24hr → lite tickers (null = unusable payload). */
-export function parseBinance24h(json: unknown): BinanceTicker24h[] | null {
+/** Hyperliquid info `metaAndAssetCtxs` → per-coin 24h volume (null = unusable
+ *  payload). A lowercase "k" marks a 1000× contract (kPEPE quotes 1000 PEPE). */
+export function parseHyperliquidVolumes(json: unknown): PerpVolume[] | null {
   if (!Array.isArray(json)) return null;
-  const out: BinanceTicker24h[] = [];
-  for (const t of json as Record<string, unknown>[]) {
-    if (typeof t?.symbol !== "string") continue;
-    const quoteVolume = Number(t.quoteVolume);
-    if (!Number.isFinite(quoteVolume)) continue;
-    const lastPrice = Number(t.lastPrice);
+  const [meta, contexts] = json as [{ universe?: unknown } | undefined, unknown];
+  if (!Array.isArray(meta?.universe) || !Array.isArray(contexts)) return null;
+  const out: PerpVolume[] = [];
+  (meta.universe as Record<string, unknown>[]).forEach((asset, i) => {
+    const ctx = contexts[i] as Record<string, unknown> | undefined;
+    if (typeof asset?.name !== "string" || asset.isDelisted === true || !ctx) return;
+    const thousand = /^k[A-Z0-9]/.test(asset.name);
+    const base = thousand ? asset.name.slice(1) : asset.name;
+    const quoteVolume = Number(ctx.dayNtlVlm);
+    if (!/^[A-Z0-9]+$/.test(base) || !Number.isFinite(quoteVolume)) return;
+    const mark = Number(ctx.markPx);
     out.push({
-      symbol: t.symbol,
+      base,
       quoteVolume,
-      ...(Number.isFinite(lastPrice) && lastPrice > 0 ? { lastPrice } : {}),
+      ...(Number.isFinite(mark) && mark > 0 ? { priceUsd: thousand ? mark / 1000 : mark } : {}),
     });
-  }
+  });
   return out;
 }
 
@@ -138,66 +146,36 @@ const WRAPPED_BASES = new Set([
   "WBTC", "WETH", "STETH", "WSTETH", "WEETH", "CBBTC", "WBETH", "RETH",
 ]);
 
-/** Binance multiplier prefixes for micro-priced perps, longest-first so
- *  1000000MOG doesn't half-strip. "1INCH" is a REAL base, so a bare "1" or
- *  "10" prefix must never be treated as a multiplier. */
-const PERP_MULTIPLIERS = ["1000000", "10000", "1000", "1M"];
-
-/**
- * Binance USDT-M perp symbol (e.g. 1000PEPEUSDT) → bare base. Null for non-USDT pairs and dated delivery contracts
- * ("BTCUSDT_260327") — those are not spot-equivalent candidates.
- */
-export function binancePerpBase(perpSymbol: string): string | null {
-  const s = perpSymbol.toUpperCase();
-  if (s.includes("_")) return null; // dated delivery contract
-  if (!s.endsWith("USDT")) return null;
-  let base = s.slice(0, -4);
-  for (const prefix of PERP_MULTIPLIERS) {
-    // Only strip when what remains starts with a letter (keeps 1INCH intact).
-    if (base.startsWith(prefix) && /^[A-Z]/.test(base.slice(prefix.length))) {
-      base = base.slice(prefix.length);
-      break;
-    }
-  }
-  if (!base || !/^[A-Z0-9]+$/.test(base)) return null;
-  return base;
-}
-
 const isDenylisted = (base: string) =>
   STABLECOIN_BASES.has(base) || WRAPPED_BASES.has(base);
 
 /**
- * Crypto candidates: Binance futures ranked by 24h quote volume — where the
+ * Crypto candidates: Hyperliquid perps ranked by 24h notional volume — where the
  * money actually trades (CoinGecko trending chased attention and was the
- * worst-performing journal cohort). The full ranking is returned; the
- * shortlist window is applied in dedupeCandidates after admin rows drop out.
- * Binance names nothing, so each candidate carries its per-unit last price for
- * the wrong-coin check after Yahoo resolution.
+ * worst-performing journal cohort). Binance volume was the source until it
+ * started refusing the Cloudflare proxy (403) and Indonesian ISPs blocked it by
+ * DNS. The full ranking is returned; the shortlist window is applied in
+ * dedupeCandidates after admin rows drop out. Each candidate carries its
+ * per-coin mark price for the wrong-coin check after Yahoo resolution.
  */
 export function rankCryptoCandidates(input: {
-  binance24h: BinanceTicker24h[] | null;
+  perps: PerpVolume[] | null;
 }): RawCandidate[] {
   const out: RawCandidate[] = [];
   const seen = new Set<string>();
-  const byVolume = [...(input.binance24h ?? [])].sort(
+  const byVolume = [...(input.perps ?? [])].sort(
     (a, b) => b.quoteVolume - a.quoteVolume,
   );
-  for (const ticker of byVolume) {
-    const base = binancePerpBase(ticker.symbol);
-    if (!base || seen.has(base) || isDenylisted(base)) continue;
-    seen.add(base);
-    // 1000PEPEUSDT quotes 1000 coins → divide back to a per-coin price.
-    const prefix = ticker.symbol.toUpperCase().slice(0, -4 - base.length);
-    const multiplier = prefix === "1M" ? 1e6 : Number(prefix) || 1;
+  for (const perp of byVolume) {
+    if (seen.has(perp.base) || isDenylisted(perp.base)) continue;
+    seen.add(perp.base);
     out.push({
       market: "crypto",
-      query: base,
+      query: perp.base,
       name: null,
-      reason: "binance-volume",
+      reason: "hyperliquid-volume",
       rank: out.length,
-      ...(ticker.lastPrice != null
-        ? { sourcePriceUsd: ticker.lastPrice / multiplier }
-        : {}),
+      ...(perp.priceUsd != null ? { sourcePriceUsd: perp.priceUsd } : {}),
     });
   }
   return out;
@@ -530,6 +508,7 @@ export function planDiscovery(input: {
 const REASON_LABELS: Record<DiscoveryReason, string> = {
   "coingecko-trending": "CoinGecko Trending",
   "binance-volume": "Binance Futures Volume",
+  "hyperliquid-volume": "Hyperliquid Volume",
   "yahoo-day-gainers": "Yahoo Day Gainers",
   "yahoo-most-actives": "Yahoo Most Actives",
   "idx-most-actives": "IDX Most Actives",

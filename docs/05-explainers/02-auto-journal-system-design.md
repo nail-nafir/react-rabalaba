@@ -76,7 +76,7 @@ sequenceDiagram
 - Close 2 (reversal LONG↔SHORT): untuk trade yang masih open setelah Close 1, jika sinyal engine kini berlawanan arah, exit pada close candle terkoroborasi terbaru, status dan `exit_reason` = `reversed`/`reversal`, progres TP tetap pada `highest_tp_reached`; netral tidak pernah menutup.
 - Blokir episode: TP/SL memblokir arah sama sampai sinyal mentah netral teramati; reversal dapat flip pada scan yang sama; observasi netral mempersenjatai ulang arah lama.
 - Rekap: trigger per jam mengevaluasi gate WIB lalu menulis ringkasan harian/mingguan/bulanan dan mengirim alert Discord best-effort; HTTP 429 mendapat satu retry dalam batas 12 detik; batch gagal menghentikan sisa pengiriman pada run tersebut.
-- Discovery: job harian mengkurasi universe dari Yahoo, CoinGecko, dan Binance melalui proxy dengan override `DISCOVERY_PROXY_BASE`; cache selalu warm dan kuota tidak terkuras.
+- Discovery: job harian mengkurasi universe dari Yahoo melalui proxy (override `DISCOVERY_PROXY_BASE`) dan volume perpetual Hyperliquid secara langsung; cache selalu warm dan kuota tidak terkuras.
 - Metrik publik memakai `get_public_journal_success_rates` dengan impas dikecualikan: `win / (win + loss)`.
 
 ### 6. Peta file src menuju functions
@@ -210,7 +210,7 @@ sequenceDiagram
 - Close 2 (LONG↔SHORT reversal): for trades still open after Close 1, when the current engine signal points opposite, exit at the latest corroborated candle close, status and `exit_reason` = `reversed`/`reversal`, TP progress persists in `highest_tp_reached`; neutrality never closes.
 - Episode blocking: TP/SL blocks the same direction until observed raw neutral; reversal can flip in the same scan; neutral observation re-arms the old direction.
 - Recap: an hourly trigger evaluates WIB gates, then writes daily/weekly/monthly summaries and sends best-effort Discord alerts; HTTP 429 gets one retry within a 12-second bound; a failed batch stops remaining deliveries in that run.
-- Discovery: a daily job curates the universe from Yahoo, CoinGecko, and Binance through proxies with `DISCOVERY_PROXY_BASE` override; caches stay warm and quotas stay intact.
+- Discovery: a daily job curates the universe from Yahoo through the proxy (`DISCOVERY_PROXY_BASE` override) and Hyperliquid perp volume directly; caches stay warm and quotas stay intact.
 - Public metrics use `get_public_journal_success_rates` with breakeven excluded: `wins / (wins + losses)`.
 
 ### 6. File map from src to functions

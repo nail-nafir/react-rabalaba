@@ -24,55 +24,36 @@ test.after(async () => {
 
 const SRC = "/src/core/automation/asset-discovery-core.ts";
 
-// ── binancePerpBase ────────────────────────────────────────────────────────
-
-test("binancePerpBase: strips USDT quote and 1000x multipliers, keeps 1INCH", async () => {
-  const { binancePerpBase } = await loadModule(SRC);
-  assert.equal(binancePerpBase("BTCUSDT"), "BTC");
-  assert.equal(binancePerpBase("1000PEPEUSDT"), "PEPE");
-  assert.equal(binancePerpBase("1000000MOGUSDT"), "MOG");
-  assert.equal(binancePerpBase("1MBABYDOGEUSDT"), "BABYDOGE");
-  assert.equal(binancePerpBase("1INCHUSDT"), "1INCH", "1INCH is a real base");
-  assert.equal(binancePerpBase("ETHUSDC"), null, "non-USDT quote");
-  assert.equal(binancePerpBase("BTCUSDT_260327"), null, "delivery contract");
-});
-
 // ── rankCryptoCandidates ───────────────────────────────────────────────────
 
 test("rankCryptoCandidates: volume-ranked, denylists applied, per-coin source price", async () => {
   const { rankCryptoCandidates } = await loadModule(SRC);
   const out = rankCryptoCandidates({
-    binance24h: [
-      { symbol: "SOLUSDT", quoteVolume: 600, lastPrice: 150 },
-      { symbol: "BTCUSDT", quoteVolume: 900, lastPrice: 60000 },
-      { symbol: "1000PEPEUSDT", quoteVolume: 800, lastPrice: 0.012 },
-      { symbol: "USDCUSDT", quoteVolume: 700 }, // stablecoin base → out
-      { symbol: "WBTCUSDT", quoteVolume: 650 }, // wrapped → out
-      { symbol: "ETHUSDT_260327", quoteVolume: 999 }, // delivery → out
-      { symbol: "1MBABYDOGEUSDT", quoteVolume: 500, lastPrice: 1.5 },
-      { symbol: "TAOUSDT", quoteVolume: 400 }, // no last price → no source price
+    perps: [
+      { base: "SOL", quoteVolume: 600, priceUsd: 150 },
+      { base: "BTC", quoteVolume: 900, priceUsd: 60000 },
+      { base: "PEPE", quoteVolume: 800, priceUsd: 0.000012 },
+      { base: "USDC", quoteVolume: 700 }, // stablecoin base → out
+      { base: "WBTC", quoteVolume: 650 }, // wrapped → out
+      { base: "BTC", quoteVolume: 10 }, // duplicate base → out
+      { base: "TAO", quoteVolume: 400 }, // no mark price → no source price
     ],
   });
-  assert.deepEqual(
-    out.map((c) => c.query),
-    ["BTC", "PEPE", "SOL", "BABYDOGE", "TAO"],
-    "quote volume order, denylisted and delivery contracts dropped",
-  );
-  assert.ok(out.every((c) => c.reason === "binance-volume"));
+  assert.deepEqual(out.map((c) => c.query), ["BTC", "PEPE", "SOL", "TAO"], "volume order, denylisted and duplicates dropped");
+  assert.ok(out.every((c) => c.reason === "hyperliquid-volume"));
   assert.equal(out[0].sourcePriceUsd, 60000);
-  assert.ok(Math.abs(out[1].sourcePriceUsd - 0.000012) < 1e-15, "1000× perp → per coin");
-  assert.ok(Math.abs(out[3].sourcePriceUsd - 0.0000015) < 1e-15, "1M× perp → per coin");
-  assert.equal(out[4].sourcePriceUsd, undefined);
+  assert.equal(out[1].sourcePriceUsd, 0.000012);
+  assert.equal(out[3].sourcePriceUsd, undefined);
 });
 
 test("rankCryptoCandidates: tolerates a null feed and returns the full ranking", async () => {
   const { rankCryptoCandidates } = await loadModule(SRC);
-  assert.deepEqual(rankCryptoCandidates({ binance24h: null }), []);
+  assert.deepEqual(rankCryptoCandidates({ perps: null }), []);
   const out = rankCryptoCandidates({
-    binance24h: [
-      { symbol: "BTCUSDT", quoteVolume: 3 },
-      { symbol: "ETHUSDT", quoteVolume: 2 },
-      { symbol: "SOLUSDT", quoteVolume: 1 },
+    perps: [
+      { base: "BTC", quoteVolume: 3 },
+      { base: "ETH", quoteVolume: 2 },
+      { base: "SOL", quoteVolume: 1 },
     ],
   });
   assert.deepEqual(out.map((c) => c.query), ["BTC", "ETH", "SOL"]);
@@ -435,21 +416,28 @@ test("formatDiscoveryForDiscord: null on no-news, sections + cap otherwise", asy
 // ── feed parsers ───────────────────────────────────────────────────────────
 
 test("parsers: normalize real envelopes, null on malformed payloads", async () => {
-  const { parseBinance24h, parseYahooScreener, parseYahooSearch } =
+  const { parseHyperliquidVolumes, parseYahooScreener, parseYahooSearch } =
     await loadModule(SRC);
 
   assert.deepEqual(
-    parseBinance24h([
-      { symbol: "BTCUSDT", quoteVolume: "123.45", lastPrice: "60000.5" },
-      { symbol: "SOLUSDT", quoteVolume: "9", lastPrice: "0" },
-      { symbol: "ETHUSDT", quoteVolume: "not-a-number" },
+    parseHyperliquidVolumes([
+      { universe: [{ name: "BTC" }, { name: "kPEPE" }, { name: "MATIC", isDelisted: true }, { name: "SOL" }, { name: "bad-name" }] },
+      [
+        { dayNtlVlm: "123.45", markPx: "60000.5" },
+        { dayNtlVlm: "9", markPx: "0.012" },
+        { dayNtlVlm: "50", markPx: "1" },
+        { dayNtlVlm: "not-a-number" },
+        { dayNtlVlm: "1", markPx: "1" },
+      ],
     ]),
     [
-      { symbol: "BTCUSDT", quoteVolume: 123.45, lastPrice: 60000.5 },
-      { symbol: "SOLUSDT", quoteVolume: 9 },
+      { base: "BTC", quoteVolume: 123.45, priceUsd: 60000.5 },
+      { base: "PEPE", quoteVolume: 9, priceUsd: 0.000012 },
     ],
+    "k-contracts quote 1000 coins, delisted and unreadable rows are dropped",
   );
-  assert.equal(parseBinance24h({ code: -1121 }), null);
+  assert.equal(parseHyperliquidVolumes({ error: "bad request" }), null);
+  assert.equal(parseHyperliquidVolumes([{}, []]), null);
 
   const screener = parseYahooScreener({
     finance: {

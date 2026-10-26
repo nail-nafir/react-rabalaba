@@ -11,7 +11,7 @@
 
 ### Ringkasan
 - Proxy merupakan tier JSON caching di Pages Functions. Desain sat-set.
-- Engine yang sama melayani Yahoo, Binance, dan kalender Fed serta Yahoo.
+- Engine yang sama melayani Yahoo, ETF flow TFTC, dan kalender Fed serta Yahoo.
 - Browser direct untuk global dan derivatives, cron via proxy.
 
 ### Engine Cache
@@ -39,13 +39,11 @@ flowchart TD
 ### Route
 | Route | Upstream Dan Cache | Catatan |
 |---|---|---|
-| `binance › proxy` | Futures plus fresh 300-1800s | Dipakai cron ticker |
 | `yahoo › proxy` | Chart plus quote plus search | Crumb untuk quoteSummary |
 | `etf-flows` | Net flow harian ETF spot BTC AS dari TFTC `data.json` (gratis, tanpa key, CC BY 4.0, kredit di kartu makro); fresh 3600s + stale 86400s | Hanya GET; URL upstream tetap, query diabaikan; payload dinormalisasi (30 hari terakhir) sebelum cache |
 | `calendar/[source]` | Kalender Fed dan Yahoo per bulan; fresh 1800s + stale 21600s | Hanya GET `?month=YYYY-MM`, sumber lain 404; Fed: BOM dibuang sebelum parse; Yahoo: API visualization + crumb, rentang penuh dibelah waktu; validasi sebelum cache, cache per bulan |
 
 - Yahoo memakai auth crumb dan cookie dengan refresh saat 401.
-- Binance memakai UA browser asli dengan timeout 5000ms.
 - Hanya JSON sehat yang di-cache, error di-cache singkat.
 
 ### Split Browser Vs Cron
@@ -54,17 +52,17 @@ flowchart TD
 flowchart TD
   B[Browser] --> YP[Yahoo Proxy]
   B --> CGD[CoinGecko Direct]
-  B --> BND[Binance Direct]
+  B --> HLD[Hyperliquid Direct]
   C[Cron] --> P[Cloudflare Proxy]
+  C --> HLC[Hyperliquid Direct]
   P --> Y[Yahoo Upstream]
-  P --> BN[Binance Upstream]
   YP --> Y
   CGD --> CG
   BND --> BN
 ```
 
 - Browser memakai proxy Yahoo karena gating crumb.
-- Browser direct ke CoinGecko dan Binance via IP visitor.
+- Browser direct ke CoinGecko dan Hyperliquid via IP visitor. Route Binance dihapus 2026-10-26 karena Binance menolak proxy Cloudflare (403) dan ISP Indonesia memblokirnya lewat DNS.
 - Cron memakai proxy untuk semua upstream agar cache warm.
 - Split menghindari rate-limit IP shared Cloudflare.
 
@@ -78,7 +76,7 @@ flowchart TD
 
 ### Overview
 - Proxy is a JSON caching tier on Pages Functions. Design deep-dive.
-- The same engine serves Yahoo, Binance and the Fed and Yahoo calendars.
+- The same engine serves Yahoo, the TFTC ETF flow and the Fed and Yahoo calendars.
 - Browser stays direct for global and derivatives, cron via proxy.
 
 ### Cache Engine
@@ -106,13 +104,11 @@ flowchart TD
 ### Routes
 | Route | Upstream And Cache | Notes |
 |---|---|---|
-| `binance › proxy` | Futures plus fresh 300-1800s | Used by ticker cron |
 | `yahoo › proxy` | Chart plus quote plus search | Crumb for quoteSummary |
 | `etf-flows` | US spot BTC ETF daily net flow from TFTC `data.json` (free, keyless, CC BY 4.0, credited in the macro card); fresh 3600s + stale 86400s | GET only; fixed upstream URL, query ignored; payload normalized (last 30 days) before caching |
 | `calendar/[source]` | Fed and Yahoo calendars per month; fresh 1800s + stale 21600s | GET `?month=YYYY-MM` only, other sources 404; Fed: BOM stripped before parsing; Yahoo: visualization API + crumb, full answers split in time; validate before caching, cached per month |
 
 - Yahoo uses crumb and cookie auth with refresh on 401.
-- Binance uses real browser UA with 5000ms timeout.
 - Only healthy JSON is cached, errors cache briefly.
 
 ### Browser Vs Cron Split
@@ -121,17 +117,17 @@ flowchart TD
 flowchart TD
   B[Browser] --> YP[Yahoo Proxy]
   B --> CGD[CoinGecko Direct]
-  B --> BND[Binance Direct]
+  B --> HLD[Hyperliquid Direct]
   C[Cron] --> P[Cloudflare Proxy]
+  C --> HLC[Hyperliquid Direct]
   P --> Y[Yahoo Upstream]
-  P --> BN[Binance Upstream]
   YP --> Y
   CGD --> CG
   BND --> BN
 ```
 
 - Browser uses Yahoo proxy because of crumb gating.
-- Browser calls CoinGecko and Binance direct via visitor IP.
+- Browser calls CoinGecko and Hyperliquid direct via visitor IP. The Binance route was removed on 2026-10-26 because Binance refuses the Cloudflare proxy (403) and Indonesian ISPs block it by DNS.
 - Cron uses proxy for all upstreams for warm cache.
 - Split avoids shared Cloudflare IP rate limits.
 

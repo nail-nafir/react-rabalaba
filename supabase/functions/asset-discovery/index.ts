@@ -3,7 +3,7 @@
  *
  * Triggered by pg_cron once a day (see schedule-asset-discovery.sql), or on
  * demand from the admin UI with { force: true }:
- *   1. fetch the high-volume feeds: Binance futures 24h quote volume, Yahoo
+ *   1. fetch the high-volume feeds: Hyperliquid perp 24h notional volume, Yahoo
  *      most_actives, and the Yahoo custom screener for IDX most-actives
  *      (attention feeds — CoinGecko trending, day_gainers — are retired)
  *   2. rank/filter/dedup via the PURE, unit-tested core
@@ -26,7 +26,7 @@ import { authorizeCronRequest } from "../_shared/cron-auth.ts";
 import {
   adaptYahooChart,
   normalizeYahooCandles,
-  parseBinance24h,
+  parseHyperliquidVolumes,
   parseYahooScreener,
   parseYahooSearch,
   rankCryptoCandidates,
@@ -41,12 +41,13 @@ import {
 const RANGE = "60d";
 const INTERVAL = "1h";
 const FETCH_TIMEOUT_MS = 12_000;
-// Broader than auto-journal's YAHOO_PROXY_BASE: discovery goes through the
-// app's Cloudflare proxies for BOTH upstreams (yahoo/binance),
-// same edge + caching + crumb handling the browser uses. Override for a
+// Broader than auto-journal's YAHOO_PROXY_BASE: discovery reads Yahoo through
+// the app's Cloudflare proxy, same edge + caching + crumb handling the browser
+// uses. Hyperliquid is called directly (keyless and not geo-blocked). Override for a
 // graceful fallback if the proxy is down.
 const PROXY_BASE =
   Deno.env.get("DISCOVERY_PROXY_BASE") ?? "https://rabalaba.pages.dev/api";
+const HYPERLIQUID_INFO = "https://api.hyperliquid.xyz/info";
 const UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36";
 /** Engine readiness bar = the swing profile's minCandles: an asset admitted
@@ -55,7 +56,7 @@ const MIN_CANDLES = 120;
 /** Hard ceiling on ACTIVE auto rows — bounds the auto-journal fetch load no
  *  matter what the feeds do (each active row = one Yahoo fetch per 30min). */
 const MAX_AUTO_ACTIVE = Number(Deno.env.get("DISCOVERY_MAX_AUTO_ACTIVE") ?? 60);
-/** Binance price vs resolved Yahoo chart price may differ this much before
+/** Feed price vs resolved Yahoo chart price may differ this much before
  *  we call it a wrong-coin resolution and skip (belt-and-braces after the
  *  search name match). */
 const PRICE_DIVERGENCE_MAX = 0.3;
@@ -289,11 +290,13 @@ Deno.serve(async (req: Request) => {
   }
 
   // ── Fetch the source feeds (each independently fault-tolerant) ──
-  const [binance24h, mostActives, idxActives] =
+  const [perps, mostActives, idxActives] =
     await Promise.all([
-      fetchJson(`${PROXY_BASE}/binance/fapi/v1/ticker/24hr`).then(
-        parseBinance24h,
-      ),
+      fetchJson(HYPERLIQUID_INFO, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "metaAndAssetCtxs" }),
+      }).then(parseHyperliquidVolumes),
       fetchJson(
         `${PROXY_BASE}/yahoo/v1/finance/screener/predefined/saved?scrIds=most_actives&count=${FEED_COUNT}`,
       ).then(parseYahooScreener),
@@ -310,7 +313,7 @@ Deno.serve(async (req: Request) => {
   // A market whose feeds ALL failed is excluded from pruning this run — a
   // dead feed must not slowly drain that market's book.
   const marketFailed: Record<DiscoveryMarket, boolean> = {
-    crypto: binance24h == null,
+    crypto: perps == null,
     "us-stock": mostActives == null,
     "id-stock": idxActives == null,
   };
@@ -351,7 +354,7 @@ Deno.serve(async (req: Request) => {
   // (4× cap) of NON-admin candidates per market so admin-owned majors don't
   // starve discovery, then caps toValidate at 2× cap.
   const raw: RawCandidateLite[] = [
-    ...rankCryptoCandidates({ binance24h }),
+    ...rankCryptoCandidates({ perps }),
     ...rankUsCandidates({ mostActives }),
     ...rankIdCandidates({ mostActives: idxActives }),
   ];

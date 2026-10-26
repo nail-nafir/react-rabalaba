@@ -42,10 +42,10 @@ flowchart TD
 |---|---|---|
 | `client › fetcher` | HTTP shared plus timeout | Direct fetch |
 | `coingecko › dominance` | Global plus markets | Direct visitor |
-| `binance › derivatives` | Premium, OI, long-short | Direct visitor |
+| `hyperliquid › contexts` | Funding (setara 8 jam), OI | Direct visitor |
 
 - Yahoo chart, search, dan fundamentals melewati proxy `/api/yahoo`.
-- CoinGecko dan Binance dari browser memakai IP visitor langsung.
+- CoinGecko dan Hyperliquid dari browser memakai IP visitor langsung.
 - Cron memakai proxy agar cache warm dan traffic rendah.
 
 ### Adapter Dan Hooks
@@ -132,10 +132,10 @@ flowchart TD
 |---|---|---|
 | `client › fetcher` | Shared HTTP plus timeout | Direct fetch |
 | `coingecko › dominance` | Global plus markets | Direct visitor |
-| `binance › derivatives` | Premium, OI, long-short | Direct visitor |
+| `hyperliquid › contexts` | Funding (8-hour equivalent), OI | Direct visitor |
 
 - Yahoo charts, search, and fundamentals pass `/api/yahoo` proxy.
-- Browser CoinGecko and Binance use direct visitor IP.
+- Browser CoinGecko and Hyperliquid use direct visitor IP.
 - Cron uses proxy for warm cache with low traffic.
 
 ### Adapters And Hooks

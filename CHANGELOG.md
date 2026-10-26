@@ -7,6 +7,11 @@
 
 ## [Unreleased]
 
+### Fixed (Discovery kripto, 2026-10-26)
+
+- **Discovery aset kripto kembali jalan**: cron `asset-discovery` membaca volume Binance Futures lewat proxy Cloudflare, yang kini ditolak Binance (403), jadi feed kripto gagal di setiap run. Sumbernya kini volume notional 24 jam perpetual Hyperliquid (gratis, tanpa key, dipanggil langsung). Harga mark per koin tetap dipakai untuk cek koin salah, dan kontrak `k` (kPEPE) dibagi 1000. Hasilnya tetap hanya perpetual kripto, tanpa stablecoin, fiat, atau saham tokenisasi seperti yang muncul kalau memakai Binance spot. Aset baru tercatat dengan alasan "Hyperliquid Volume". Route `/api/binance` yang tidak terpakai lagi dihapus. (`asset-discovery-core.ts`, `supabase/functions/asset-discovery/index.ts`)
+- **Crypto asset discovery works again**: the `asset-discovery` cron read Binance Futures volume through the Cloudflare proxy, which Binance now refuses (403), so the crypto feed failed on every run. It now reads Hyperliquid perp 24h notional volume (free, keyless, called directly). The per-coin mark price still drives the wrong-coin check, and `k` contracts (kPEPE) are divided by 1000. The list stays perps only, with none of the stablecoins, fiat or tokenized stocks that Binance spot would add. New assets are tagged "Hyperliquid Volume". The now-unused `/api/binance` route is removed. (`asset-discovery-core.ts`, `supabase/functions/asset-discovery/index.ts`)
+
 ### Fixed (Smart money kripto, 2026-10-26)
 
 - **Panel smart money kini terisi untuk pengguna Indonesia**: sebelumnya browser memanggil Binance Futures langsung, padahal ISP Indonesia memblokir `fapi.binance.com` lewat DNS dan Binance juga menolak proxy Cloudflare (403), jadi panel kosong. Data kini dari API publik Hyperliquid: gratis, tanpa key, CORS terbuka, dan cukup satu panggilan untuk semua perpetual. Funding disetarakan ke 8 jam supaya ambang ekstremnya tetap sama. Hyperliquid tidak menyediakan histori OI dan rasio long/short, jadi kedua kotak itu tampil "—". (`src/services/api/hyperliquid.ts`, `use-smart-money.ts`)

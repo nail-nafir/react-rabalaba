@@ -1021,6 +1021,7 @@
     "discovery_reason": {
       "coingecko_trending": "CoinGecko Trending",
       "binance_volume": "Binance Futures Volume",
+      "hyperliquid_volume": "Hyperliquid Volume",
       "yahoo_day_gainers": "Yahoo Day Gainers",
       "yahoo_most_actives": "Yahoo Most Actives",
       "idx_most_actives": "IDX Most Actives"

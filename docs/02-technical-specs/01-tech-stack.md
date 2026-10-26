@@ -62,7 +62,7 @@
 - `.env.example` hanya berisi `VITE_SUPABASE_URL` plus `VITE_SUPABASE_PUBLISHABLE_KEY`.
 - Trial dikonfigurasi via `VITE_TRIAL_DURATION` tanpa perubahan skema.
 - Bundle edge dibuat dari `src/core/edge-engine.ts` ke 3 `_engine.mjs`.
-- Proxy berada di `proxy.ts › proxyJsonGet` dengan route yahoo dan binance.
+- Proxy berada di `proxy.ts › proxyJsonGet` dengan route yahoo, kalender, dan ETF flow.
 
 ### Target Deploy
 | Target | Platform |
@@ -132,7 +132,7 @@
 - `.env.example` only contains `VITE_SUPABASE_URL` plus `VITE_SUPABASE_PUBLISHABLE_KEY`.
 - Trial is configured via `VITE_TRIAL_DURATION` without schema change.
 - Edge bundle is built from `src/core/edge-engine.ts` into 3 `_engine.mjs`.
-- Proxy lives in `proxy.ts › proxyJsonGet` with yahoo and binance routes.
+- Proxy lives in `proxy.ts › proxyJsonGet` with yahoo, calendar and ETF flow routes.
 
 ### Deploy Targets
 | Target | Platform |

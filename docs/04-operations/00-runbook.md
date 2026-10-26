@@ -34,8 +34,8 @@ select count(*), active, source from public.journal_assets group by active, sour
 ```bash
 # SPA alive?
 curl -sI https://rabalaba.pages.dev | grep -iE "HTTP|cf-cache-status"
-# Proxy Binance (cron path) cache header
-curl -sI "https://rabalaba.pages.dev/api/binance/fapi/v1/ticker/24hr" | grep -iE "x-rabalaba"
+# Proxy Yahoo (cron path) cache header
+curl -sI "https://rabalaba.pages.dev/api/yahoo/v8/finance/chart/BTC-USD?range=1d&interval=1h" | grep -iE "x-rabalaba"
 ```
 
 ### Playbook insiden
@@ -52,15 +52,15 @@ curl -sI "https://rabalaba.pages.dev/api/binance/fapi/v1/ticker/24hr" | grep -iE
 | `emitError` di response body | Response dan log function | Write DB gagal; periksa detail error dan constraint `journal_trades` |
 | Universe kosong | `select count(*) from journal_assets where active;` | Seed ulang atau paksa via admin "Discover Now" |
 
-#### 2. Binance 429 di proxy (cron path)
+#### 2. Feed kripto Hyperliquid (smart money dan discovery)
 
 ```bash
-curl -sI "https://rabalaba.pages.dev/api/binance/fapi/v1/ticker/24hr" | grep -i x-rabalaba
-# X-Rabalaba-Cache: hit = OK (cached), miss/error = upstream bermasalah
+curl -s -X POST https://api.hyperliquid.xyz/info -H "Content-Type: application/json" -d '{"type":"meta"}' | head -c 120
+# JSON {"universe":[...]} = OK; timeout atau error = feed bermasalah
 ```
 
-- **`X-Rabalaba-Cache: error-hit`** berarti upstream 429 dan proxy menyajikan stale/error. Tunggu errorTtl (60s) expire. Lihat [`../02-technical-specs/04-cloudflare-proxy.md`](../02-technical-specs/04-cloudflare-proxy.md).
-- Direct CoinGecko/Binance 429 dari browser berarti IP visitor sendiri kena limit; kondisi by design dan tidak bisa di-fix server-side (lihat [`../05-explainers/03-server-vs-browser.md`](../05-explainers/03-server-vs-browser.md)).
+- Feed gagal berarti panel smart money menampilkan "data tidak tersedia" dan discovery kripto dilewati tanpa prune untuk run itu.
+- Direct CoinGecko/Hyperliquid 429 dari browser berarti IP visitor sendiri kena limit; kondisi by design dan tidak bisa di-fix server-side (lihat [`../05-explainers/03-server-vs-browser.md`](../05-explainers/03-server-vs-browser.md)).
 
 #### 3. Yahoo proxy 401 (crumb expired)
 
@@ -171,8 +171,8 @@ select count(*), active, source from public.journal_assets group by active, sour
 ```bash
 # SPA alive?
 curl -sI https://rabalaba.pages.dev | grep -iE "HTTP|cf-cache-status"
-# Binance proxy (cron path) cache header
-curl -sI "https://rabalaba.pages.dev/api/binance/fapi/v1/ticker/24hr" | grep -iE "x-rabalaba"
+# Yahoo proxy (cron path) cache header
+curl -sI "https://rabalaba.pages.dev/api/yahoo/v8/finance/chart/BTC-USD?range=1d&interval=1h" | grep -iE "x-rabalaba"
 ```
 
 ### Incident playbook
@@ -189,15 +189,15 @@ curl -sI "https://rabalaba.pages.dev/api/binance/fapi/v1/ticker/24hr" | grep -iE
 | `emitError` in the response body | Function response and logs | DB writes failed; inspect error details and `journal_trades` constraints |
 | Empty universe | `select count(*) from journal_assets where active;` | Re-seed or force through admin "Discover Now" |
 
-#### 2. Binance 429 on the proxy (cron path)
+#### 2. Hyperliquid crypto feed (smart money and discovery)
 
 ```bash
-curl -sI "https://rabalaba.pages.dev/api/binance/fapi/v1/ticker/24hr" | grep -i x-rabalaba
-# X-Rabalaba-Cache: hit = OK (cached), miss/error = upstream trouble
+curl -s -X POST https://api.hyperliquid.xyz/info -H "Content-Type: application/json" -d '{"type":"meta"}' | head -c 120
+# JSON {"universe":[...]} = OK; a timeout or error = feed trouble
 ```
 
-- **`X-Rabalaba-Cache: error-hit`** signals upstream 429 with stale/error serving. Wait for the 60s errorTtl to expire. See [`../02-technical-specs/04-cloudflare-proxy.md`](../02-technical-specs/04-cloudflare-proxy.md).
-- Direct browser 429 from CoinGecko/Binance signals a per-visitor IP limit; the condition holds by design with no server-side fix (see [`../05-explainers/03-server-vs-browser.md`](../05-explainers/03-server-vs-browser.md)).
+- A failed feed shows the smart-money "data unavailable" alert and skips crypto discovery for that run without pruning.
+- Direct browser 429 from CoinGecko/Hyperliquid signals a per-visitor IP limit; the condition holds by design with no server-side fix (see [`../05-explainers/03-server-vs-browser.md`](../05-explainers/03-server-vs-browser.md)).
 
 #### 3. Yahoo proxy 401 (expired crumb)
 

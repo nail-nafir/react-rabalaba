@@ -59,7 +59,7 @@ Alert memakai `alerts.ts › buildAutoJournalAlerts` plus format batch Discord. 
 
 ## 🇮🇩 Discovery dan Rekap
 
-Discovery bukan bagian auto-journal, tetapi mengisi universe yang dibaca auto-journal. Cron daily 30 22 UTC atau 05.30 WIB harian. Core murni asset-discovery-core plus function asset-discovery. Fetch feed volume: Binance futures 24h quote volume (plus harga terakhir per koin untuk cek koin salah), Yahoo most-actives, IDX most-actives; CoinGecko trending dan Yahoo day gainers dipensiunkan karena cohort paling rugi di jurnal. Rank dan dedup via pure core; jendela shortlist 4× cap hanya menghitung kandidat non admin. Validasi tiap kandidat round-trip chart minimal 120 bar. INSERT, refresh, reactivate, prune journal_assets. Baris source admin tidak pernah disentuh.
+Discovery bukan bagian auto-journal, tetapi mengisi universe yang dibaca auto-journal. Cron daily 30 22 UTC atau 05.30 WIB harian. Core murni asset-discovery-core plus function asset-discovery. Fetch feed volume: volume notional 24 jam perpetual Hyperliquid (plus harga mark per koin untuk cek koin salah; kontrak `k` seperti kPEPE dibagi 1000), menggantikan Binance yang menolak proxy Cloudflare, Yahoo most-actives, IDX most-actives; CoinGecko trending dan Yahoo day gainers dipensiunkan karena cohort paling rugi di jurnal. Rank dan dedup via pure core; jendela shortlist 4× cap hanya menghitung kandidat non admin. Validasi tiap kandidat round-trip chart minimal 120 bar. INSERT, refresh, reactivate, prune journal_assets. Baris source admin tidak pernah disentuh.
 
 Rekap memakai function daily-summary cron hourly dengan self-gate per hari/minggu/bulan WIB. Scoreboard Discord: TOTAL, TERBAIK, TERBURUK, SINYAL BARU, MASIH TERBUKA, SUDAH DITUTUP, RASIO LABA RUGI. Atomic send-once per kind via stamp kolom.
 
@@ -127,7 +127,7 @@ Alerts use `alerts.ts › buildAutoJournalAlerts` plus Discord batch format. Suc
 
 ## 🇺🇸 Discovery and Recap
 
-Discovery remains outside auto-journal, but fills universe read at auto-journal. Daily cron at 30 22 UTC or 05.30 WIB daily. Pure core asset-discovery-core plus asset-discovery function. Volume feeds fetch Binance futures 24h quote volume (plus per-coin last price for wrong-coin checks), Yahoo most-actives, IDX most-actives; CoinGecko trending and Yahoo day gainers are retired as the worst journal cohorts. Rank plus dedup run via pure core; the 4× cap shortlist window counts only non-admin candidates. Each candidate validates round-trip charts at minimum 120 bars. INSERT, refresh, reactivate, prune journal_assets. Admin-source rows never touched.
+Discovery remains outside auto-journal, but fills universe read at auto-journal. Daily cron at 30 22 UTC or 05.30 WIB daily. Pure core asset-discovery-core plus asset-discovery function. Volume feeds fetch Hyperliquid perp 24h notional volume (plus per-coin mark price for wrong-coin checks; `k` contracts such as kPEPE are divided by 1000), replacing Binance, which refuses the Cloudflare proxy, Yahoo most-actives, IDX most-actives; CoinGecko trending and Yahoo day gainers are retired as the worst journal cohorts. Rank plus dedup run via pure core; the 4× cap shortlist window counts only non-admin candidates. Each candidate validates round-trip charts at minimum 120 bars. INSERT, refresh, reactivate, prune journal_assets. Admin-source rows never touched.
 
 Recap uses daily-summary function hourly cron with self-gate per WIB day/week/month. Discord scoreboard: TOTAL, BEST, WORST, FRESH SIGNALS, STILL OPEN, CLOSED, PROFIT-LOSS RATIO. Atomic send-once per kind via stamp columns.
 
