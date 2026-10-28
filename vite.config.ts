@@ -1,4 +1,5 @@
 import { defineConfig, type Plugin } from "vite";
+import { engineSourceHash } from "./scripts/engine-source.mjs";
 import react from "@vitejs/plugin-react";
 import path from "path";
 import tailwindcss from "@tailwindcss/vite";
@@ -44,6 +45,7 @@ function pagesFunctionsDevPlugin(): Plugin {
 
 // https://vite.dev/config/
 export default defineConfig({
+  define: { __ENGINE_SOURCE_HASH__: JSON.stringify(engineSourceHash()) },
   plugins: [react(), tailwindcss(), pagesFunctionsDevPlugin()],
   resolve: {
     alias: {

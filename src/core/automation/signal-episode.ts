@@ -55,11 +55,28 @@ function iso(value?: number): string | null {
     : null;
 }
 
+/** A partial, future or out-of-order snapshot says nothing about the episode:
+ *  its forced "neutral" would re-arm a blocked direction and allow a second
+ *  trade in the same episode. */
+function isUsableObservation(
+  current: JournalSignalStateRow | JournalSignalStateUpsert,
+  asset: UnifiedAsset,
+  now: number,
+): boolean {
+  const observedAt = asset.decisionCandleClosedAt;
+  if (asset.outlook?.dataQuality?.ready !== true) return false;
+  if (typeof observedAt !== "number" || !Number.isFinite(observedAt)) return false;
+  if (observedAt > now + 5 * 60 * 1000) return false;
+  const lastAt = Date.parse(current.last_observed_at ?? "");
+  return !(Number.isFinite(lastAt) && observedAt < lastAt);
+}
+
 export function observeSignalEpisode(
   current: JournalSignalStateRow | JournalSignalStateUpsert | undefined,
   asset: UnifiedAsset,
   now: number,
 ): JournalSignalStateUpsert {
+  if (current && !isUsableObservation(current, asset, now)) return current;
   const raw = asset.outlook?.signal ?? "neutral";
   const keepActiveEpisode = current?.active_signal != null;
   const plan = asset.tradingPlan;
@@ -70,6 +87,8 @@ export function observeSignalEpisode(
     blocked_signal:
       raw === "neutral" ? null : (current?.blocked_signal ?? null),
     last_raw_signal: raw,
+    last_observed_at:
+      iso(asset.decisionCandleClosedAt) ?? current?.last_observed_at ?? null,
     decision_candle_open_at:
       raw === "neutral" || keepActiveEpisode
         ? (current?.decision_candle_open_at ?? null)

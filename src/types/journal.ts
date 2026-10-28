@@ -10,6 +10,19 @@ import type { SignalDirection } from "@/constants/taxonomy/signal";
 /** FollowStatus mirrored in the journal persistence contract. */
 export type JournalStatus = FollowStatus;
 
+/** Evaluation state saved with each TP milestone. The next run resumes here,
+ *  so a TP seen in a forming candle survives a deeper adverse wick later in
+ *  that same candle, or a Yahoo revision of an already-evaluated bar. */
+export interface EvaluationCheckpoint {
+  /** Open time (ms) of the newest candle evaluated. */
+  candleAt: number;
+  /** That candle's extremes as evaluated so far. */
+  high: number;
+  low: number;
+  /** Milestone reached by then. */
+  milestone: number;
+}
+
 export interface JournalTradeRow {
   id: string;
   symbol: string;
@@ -31,6 +44,10 @@ export interface JournalTradeRow {
   direction_score: number | null;
   status: JournalStatus;
   highest_tp_reached: number;
+  /** Null on rows that never reached a TP and on pre-checkpoint rows. */
+  evaluation_checkpoint?: EvaluationCheckpoint | null;
+  /** Hash of the engine source that opened the row (null before tracking). */
+  engine_revision?: string | null;
   exit_reason: ExitReason | null;
   reversed: boolean;
   opened_at: string;
@@ -64,6 +81,9 @@ export interface JournalSignalStateRow {
   stop_loss: number | null;
   take_profits: number[];
   risk_reward_ratio: number | null;
+  /** Close time of the newest decision candle observed; older snapshots are
+   *  ignored so a delayed response cannot rewrite the episode. */
+  last_observed_at?: string | null;
   updated_at: string;
 }
 

@@ -11,6 +11,12 @@ import type { MarketRegime } from "@/constants/taxonomy/regime";
 /** Persisted with every new journal decision so behavior cohorts never mix silently. */
 export const ENGINE_VERSION = "engine-v8";
 
+declare const __ENGINE_SOURCE_HASH__: string | undefined;
+/** Hash of the engine source baked in by vite / `build:edge`; null when the
+ *  code runs unbundled. Persisted per trade to tell builds of one version apart. */
+export const ENGINE_REVISION: string | null =
+  typeof __ENGINE_SOURCE_HASH__ === "string" ? __ENGINE_SOURCE_HASH__ : null;
+
 /** engine-v7 position fractions banked at TP1 / TP2 / TP3 (the last rides to
  *  TP3 or the active stop). Shared by journal P&L and the backtest. */
 export const SCALE_OUT_FRACTIONS = [0.5, 0.3, 0.2];

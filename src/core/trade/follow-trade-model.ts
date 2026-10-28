@@ -11,11 +11,13 @@ import {
   type PnlFilter,
 } from "@/constants/taxonomy/status";
 import {
+  ENGINE_REVISION,
   ENGINE_VERSION,
   RUNNER_TP1_FRACTION,
   SCALE_OUT_FRACTIONS,
 } from "@/constants/signals";
 import type { MarketRegime, TrendDirection } from "@/types/market";
+import type { EvaluationCheckpoint } from "@/types/journal";
 
 // Re-export the followed-trade status taxonomy so existing imports of these
 // names from this module (UI + engine) keep resolving unchanged.
@@ -52,6 +54,10 @@ export interface FollowedTrade {
   followedAt: number;
   /** Monotonic milestone progress: 0 = none, 1..3 = highest TP touched. */
   highestTpReached: number;
+  /** Where the last TP milestone was recorded; replays resume from it. */
+  evaluationCheckpoint?: EvaluationCheckpoint;
+  /** Hash of the engine source that opened the trade. */
+  engineRevision?: string;
   status: FollowStatus;
   /** Exact terminal event. Undefined on open and pre-v4 historical rows. */
   exitReason?: ExitReason;
@@ -304,6 +310,21 @@ export interface FollowEvaluation {
   /** Timestamp of the candle containing the close (ms), rather than scan time.
    *  Undefined when closed off a live snapshot (caller falls back to Date.now). */
   closedAt?: number;
+  /** Open trades evaluated off candles: the state to persist with a new
+   *  milestone so the next run resumes from it. */
+  checkpoint?: EvaluationCheckpoint;
+}
+
+function usableCheckpoint(cp?: EvaluationCheckpoint | null): EvaluationCheckpoint | undefined {
+  return cp &&
+    Number.isFinite(cp.candleAt) &&
+    Number.isFinite(cp.high) &&
+    Number.isFinite(cp.low) &&
+    cp.high >= cp.low &&
+    Number.isInteger(cp.milestone) &&
+    cp.milestone >= 0
+    ? cp
+    : undefined;
 }
 
 /** Minimal candle for follow evaluation. `timestamp` in ms, ascending order. */
@@ -379,8 +400,11 @@ export function evaluateFollow(
     stop === trade.entryPrice ? "breakeven_stop" : "progressive_stop";
 
   // A timestamped range is replayed from scratch so a persisted milestone does
-  // not activate its raised stop before the TP was actually reached.
-  let highestTpReached = hasCandles ? 0 : trade.highestTpReached;
+  // not activate its raised stop before the TP was actually reached, unless a
+  // checkpoint recorded where that milestone was reached: then the replay
+  // resumes there and a TP already seen can no longer be lost.
+  const cp = hasCandles ? usableCheckpoint(trade.evaluationCheckpoint) : undefined;
+  let highestTpReached = hasCandles ? (cp?.milestone ?? 0) : trade.highestTpReached;
 
   // Steps in chronological order: each candle (favorable extreme for TP, adverse
   // for SL), then the latest live tick (no timestamp -> caller stamps "now").
@@ -391,9 +415,25 @@ export function evaluateFollow(
     close?: number;
     isClosed: boolean;
     at?: number;
+    /** The checkpoint candle: only extremes beyond those already seen act. */
+    resumed?: boolean;
   }[] = [];
   if (hasCandles) {
     for (const c of candles!) {
+      if (cp && c.timestamp < cp.candleAt) continue;
+      if (cp && c.timestamp === cp.candleAt) {
+        const newHigh = c.high > cp.high;
+        const newLow = c.low < cp.low;
+        steps.push({
+          tpProbe: isLong ? (newHigh ? c.high : -Infinity) : (newLow ? c.low : Infinity),
+          slProbe: isLong ? (newLow ? c.low : Infinity) : (newHigh ? c.high : -Infinity),
+          close: c.close,
+          isClosed: c.isClosed !== false,
+          at: c.timestamp,
+          resumed: true,
+        });
+        continue;
+      }
       steps.push({
         tpProbe: isLong ? c.high : c.low,
         slProbe: isLong ? c.low : c.high,
@@ -472,12 +512,42 @@ export function evaluateFollow(
         };
       }
     }
+
+    // ponytail: a dip after the checkpoint that stays inside the range already
+    // seen cannot be located from OHLC, so the finished candle's close decides.
+    if (step.resumed && step.isClosed && typeof step.close === "number") {
+      const stop = activeStopFor(trade, highestTpReached);
+      if (highestTpReached > 0 && (isLong ? step.close <= stop : step.close >= stop)) {
+        return {
+          status: "sl",
+          highestTpReached,
+          exitReason: stopReason(stop),
+          closePrice: stop,
+          closed: true,
+          closedAt: step.at,
+        };
+      }
+    }
   }
 
+  const milestone = Math.max(trade.highestTpReached, highestTpReached);
+  const last = hasCandles ? candles![candles!.length - 1] : undefined;
+  const sameCandle = cp != null && last != null && last.timestamp === cp.candleAt;
   return {
     status: "open",
-    highestTpReached: Math.max(trade.highestTpReached, highestTpReached),
+    highestTpReached: milestone,
     closed: false,
+    checkpoint:
+      last == null
+        ? undefined
+        : cp && last.timestamp < cp.candleAt
+          ? { ...cp, milestone }
+          : {
+              candleAt: last.timestamp,
+              high: sameCandle ? Math.max(cp!.high, last.high) : last.high,
+              low: sameCandle ? Math.min(cp!.low, last.low) : last.low,
+              milestone,
+            },
   };
 }
 
@@ -617,7 +687,11 @@ export function applyPriceSync(
         closedAt: ev.closedAt ?? Date.now(),
       });
     } else if (ev.highestTpReached !== trade.highestTpReached) {
-      const updated = { ...trade, highestTpReached: ev.highestTpReached };
+      const updated = {
+        ...trade,
+        highestTpReached: ev.highestTpReached,
+        evaluationCheckpoint: ev.checkpoint ?? trade.evaluationCheckpoint,
+      };
       stillOpen.push(updated);
       progressed.push(updated);
     } else {
@@ -647,6 +721,17 @@ export function buildFollowedTrade(
     tradingPlan.takeProfit2,
     tradingPlan.takeProfit3,
   ].filter((v): v is number => typeof v === "number" && Number.isFinite(v));
+  // Reject an impossible plan before it is journaled: stop, entry and targets
+  // must step strictly in the trade's direction (stop < entry < TP1 < TP2...).
+  const direction = outlook.signal === "long" ? 1 : -1;
+  const levels = [tradingPlan.stopLoss, tradingPlan.entry, ...takeProfits];
+  if (
+    takeProfits.length < 2 ||
+    !levels.every((v) => Number.isFinite(v) && v > 0) ||
+    levels.some((v, i) => i > 0 && direction * (v - levels[i - 1]) <= 0)
+  ) {
+    return null;
+  }
 
   return {
     id: `${asset.symbol}-${now}`,
@@ -662,6 +747,7 @@ export function buildFollowedTrade(
     strengthAtEntry: outlook.strength,
     grade: outlook.tier,
     engineVersion: ENGINE_VERSION,
+    engineRevision: ENGINE_REVISION ?? undefined,
     decisionCandleOpenAt: asset.decisionCandleOpenAt,
     decisionCandleClosedAt: asset.decisionCandleClosedAt,
     regime: outlook.regime,

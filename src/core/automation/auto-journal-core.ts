@@ -29,7 +29,11 @@ import {
   followedTradeToInsert,
   rowToFollowedTrade,
 } from "@/core/trade/journal-mapper";
-import type { JournalTradeRow, JournalTradeInsert } from "@/types/journal";
+import type {
+  EvaluationCheckpoint,
+  JournalTradeRow,
+  JournalTradeInsert,
+} from "@/types/journal";
 import type {
   JournalSignalStateRow,
   JournalSignalStateUpsert,
@@ -104,6 +108,8 @@ export interface JournalProgressUpdate {
   partial_legs: number;
   /** engine-v8+ runner: banks only TP1 and has no final TP. */
   runner: boolean;
+  /** Persisted with the milestone; the next run resumes from it. */
+  evaluation_checkpoint: EvaluationCheckpoint | null;
 }
 
 export interface RunAutoJournalOptions {
@@ -228,6 +234,7 @@ export function runAutoJournal(
       stop_loss: row.stop_loss,
       take_profits: row.take_profits,
       risk_reward_ratio: row.risk_reward_ratio,
+      last_observed_at: state?.last_observed_at ?? null,
       updated_at: new Date(now).toISOString(),
     });
   }
@@ -265,7 +272,9 @@ export function runAutoJournal(
           })
         : []);
     const since = candles.filter(
-      (c) => c.timestamp * 1000 >= t.followedAt - ENTRY_BAR_TOLERANCE_MS,
+      (c) =>
+        c.timestamp * 1000 >= t.followedAt - ENTRY_BAR_TOLERANCE_MS &&
+        c.timestamp * 1000 <= now,
     );
     // Evaluate ONLY off the timestamped candle record, NEVER the raw spot price:
     // Yahoo's regularMarketPrice (esp. forex) is flaky/forward-filled and a single
@@ -333,6 +342,7 @@ export function runAutoJournal(
       stop_moved: stop !== activeStopFor(trade, from),
       partial_legs: scaleOutLegs(trade),
       runner: isRunnerTrade(trade),
+      evaluation_checkpoint: trade.evaluationCheckpoint ?? null,
     };
   });
 
@@ -340,8 +350,18 @@ export function runAutoJournal(
   // faded, but the thesis has not flipped.
   for (const t of stillOpen) {
     const asset = assetBySymbol.get(t.symbol);
-    // Never reverse-close off a stale signal.
+    // Never reverse-close off a stale signal, nor off a decision older than
+    // the one the episode already observed (a delayed response).
     if (!asset || isStaleQuote(asset, now)) continue;
+    const lastObservedAt = Date.parse(
+      stateByKey.get(signalEpisodeKey(t.symbol, t.timeframe))?.last_observed_at ?? "",
+    );
+    if (
+      Number.isFinite(lastObservedAt) &&
+      (asset.decisionCandleClosedAt ?? -Infinity) < lastObservedAt
+    ) {
+      continue;
+    }
     const signal = asset.outlook?.signal;
     const isReversal =
       (t.signal === "long" && signal === "short") ||
@@ -398,6 +418,8 @@ export function runAutoJournal(
   // Observe raw signals after closes: neutral re-arms the old direction;
   // same-direction raw signals remain blocked; opposites start a new episode.
   for (const asset of assets) {
+    // A stale quote is not an observation either (see observeSignalEpisode).
+    if (isStaleQuote(asset, now)) continue;
     const key = signalEpisodeKey(asset.symbol, asset.timeframe);
     stateByKey.set(key, observeSignalEpisode(stateByKey.get(key), asset, now));
   }

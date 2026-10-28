@@ -369,7 +369,10 @@ Deno.serve(async (req: Request) => {
   for (const update of progressUpdates) {
     const { data, error } = await db
       .from("journal_trades")
-      .update({ highest_tp_reached: update.highest_tp_reached })
+      .update({
+        highest_tp_reached: update.highest_tp_reached,
+        evaluation_checkpoint: update.evaluation_checkpoint,
+      })
       .eq("id", update.id)
       .eq("status", "open")
       .lt("highest_tp_reached", update.highest_tp_reached)
@@ -498,6 +501,8 @@ Deno.serve(async (req: Request) => {
     // swallow — alerts are non-critical
   }
 
+  // A failed journal write is a failed run: 500 makes pg_net / cron logs
+  // show it instead of a quiet 200 with ok:false.
   return jsonResponse({
     ok: emitError == null,
     forced: force === true,
@@ -510,7 +515,7 @@ Deno.serve(async (req: Request) => {
     alerts_total: alertsTotal,
     alerted,
     ...(emitError ? { emitError } : {}),
-  });
+  }, emitError == null ? 200 : 500);
 });
 
 /** POST a plain-content message to the configured Discord webhook. Returns true

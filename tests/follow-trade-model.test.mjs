@@ -900,3 +900,67 @@ test("closed trades inside the live 60d window chart the live series", async () 
   assert.equal(old.live, false, "older trades fetch their own window");
   assert.equal(old.fetchInterval, "1h");
 });
+
+// Astra-inspired checkpoint: a TP seen in a forming candle must survive the
+// finished candle showing a deeper adverse wick (or a Yahoo revision).
+test("checkpoint keeps an announced TP1 when the same candle later wicks below the old stop", async () => {
+  const { evaluateFollow, computePnl } = await loadModule(SRC);
+  const t0 = Date.UTC(2026, 9, 28, 10);
+  const trade = longTrade({ engineVersion: "engine-v8", stopLoss: 90, takeProfits: [110, 120, 130] });
+
+  // :30 scan, forming candle: TP1 reached, stop moves to entry.
+  const forming = { open: 100, high: 111, low: 99, close: 110, timestamp: t0, isClosed: false };
+  const seen = evaluateFollow(trade, 110, [forming]);
+  assert.equal(seen.closed, false);
+  assert.equal(seen.highestTpReached, 1);
+  assert.deepEqual(seen.checkpoint, { candleAt: t0, high: 111, low: 99, milestone: 1 });
+
+  // :00 scan, same candle finished at L84.
+  const finished = { open: 100, high: 111, low: 84, close: 85, timestamp: t0, isClosed: true };
+  const legacy = evaluateFollow({ ...trade, highestTpReached: 1 }, 85, [finished]);
+  assert.equal(legacy.exitReason, "initial_stop", "without a checkpoint the replay keeps the old stop-first outcome");
+  assert.equal(legacy.highestTpReached, 0);
+
+  const resumed = { ...trade, highestTpReached: 1, evaluationCheckpoint: seen.checkpoint };
+  const closed = evaluateFollow(resumed, 85, [finished]);
+  assert.equal(closed.status, "sl");
+  assert.equal(closed.exitReason, "breakeven_stop");
+  assert.equal(closed.closePrice, 100);
+  assert.equal(closed.highestTpReached, 1);
+  const pnl = computePnl({ ...resumed, status: "sl", exitReason: "breakeven_stop", highestTpReached: 1 }, 100);
+  assert.ok(Math.abs(pnl.r - 0.25) < 1e-9, `TP1 banked 25%, the rest at entry: ${pnl.r}R`);
+});
+
+test("checkpoint candle: no new extreme but a close beyond the raised stop exits at that stop", async () => {
+  const { evaluateFollow } = await loadModule(SRC);
+  const t0 = Date.UTC(2026, 9, 28, 10);
+  const trade = longTrade({
+    engineVersion: "engine-v8", stopLoss: 90, takeProfits: [110, 120, 130], highestTpReached: 1,
+    evaluationCheckpoint: { candleAt: t0, high: 111, low: 99, milestone: 1 },
+  });
+  const finished = { open: 100, high: 111, low: 99, close: 95, timestamp: t0, isClosed: true };
+  const ev = evaluateFollow(trade, 95, [finished]);
+  assert.equal(ev.exitReason, "breakeven_stop");
+  assert.equal(ev.closePrice, 100);
+
+  // Later candles replay normally from the checkpoint milestone.
+  const next = { open: 106, high: 121, low: 104, close: 120, timestamp: t0 + 3600_000, isClosed: true };
+  const open = evaluateFollow(trade, 120, [{ ...finished, close: 106 }, next]);
+  assert.equal(open.closed, false);
+  assert.equal(open.highestTpReached, 2);
+  assert.deepEqual(open.checkpoint, { candleAt: t0 + 3600_000, high: 121, low: 104, milestone: 2 });
+});
+
+test("buildFollowedTrade rejects a plan whose levels do not step in the trade direction", async () => {
+  const { buildFollowedTrade } = await loadModule(SRC);
+  const asset = (plan) => ({
+    symbol: "BTC-USD", name: "Bitcoin", assetType: "crypto", timeframe: "swing",
+    executionCandleOpenAt: 1,
+    outlook: { signal: "long", strength: 70, tier: "B", regime: "trending", directionScore: 0.7 },
+    tradingPlan: { entry: 100, stopLoss: 90, takeProfit1: 110, takeProfit2: 120, takeProfit3: 130, riskRewardRatio: 1, ...plan },
+  });
+  assert.ok(buildFollowedTrade(asset({})), "a valid long plan is followed");
+  assert.equal(buildFollowedTrade(asset({ stopLoss: 105 })), null, "stop above a long entry");
+  assert.equal(buildFollowedTrade(asset({ takeProfit2: 105 })), null, "targets out of order");
+  assert.equal(buildFollowedTrade(asset({ takeProfit2: undefined, takeProfit3: undefined })), null, "a single target");
+});

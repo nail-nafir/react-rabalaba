@@ -53,6 +53,7 @@ function rawAsset(signal = "long", overrides = {}) {
     executionCandleOpenAt: NOW,
     outlook: {
       ...signals.createUnavailableSignal(),
+      dataQuality: { ...signals.createUnavailableSignal().dataQuality, ready: true },
       signal,
       strength: 71,
       tier: "B",
@@ -296,7 +297,11 @@ test("journal, terminal, and Discord share one snapshot; exit blocks repeats unt
     0,
   );
 
-  const neutral = rawAsset("neutral", { quoteTime: NOW + 2 * HOUR });
+  const neutral = rawAsset("neutral", {
+    quoteTime: NOW + 2 * HOUR,
+    decisionCandleOpenAt: NOW + HOUR,
+    decisionCandleClosedAt: NOW + 2 * HOUR,
+  });
   const rearmed = journal.runAutoJournal([neutral], [], {
     now: NOW + 2 * HOUR,
     signalStates: closed.signalStateUpdates,

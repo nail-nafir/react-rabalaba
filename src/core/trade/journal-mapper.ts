@@ -23,6 +23,7 @@ export function rowToFollowedTrade(r: JournalTradeRow): FollowedTrade {
     strengthAtEntry: r.strength_at_entry ?? 0,
     grade: (r.grade ?? undefined) as SignalTier | undefined,
     engineVersion: r.engine_version ?? undefined,
+    engineRevision: r.engine_revision ?? undefined,
     decisionCandleOpenAt: r.decision_candle_open_at
       ? Date.parse(r.decision_candle_open_at)
       : undefined,
@@ -34,6 +35,7 @@ export function rowToFollowedTrade(r: JournalTradeRow): FollowedTrade {
     directionScore: r.direction_score ?? undefined,
     followedAt: Date.parse(r.opened_at),
     highestTpReached: r.highest_tp_reached,
+    evaluationCheckpoint: r.evaluation_checkpoint ?? undefined,
     status: r.status as FollowStatus,
     exitReason: r.exit_reason ?? undefined,
     reversed: r.reversed ?? false,
@@ -56,6 +58,7 @@ export function followedTradeToInsert(t: FollowedTrade): JournalTradeInsert {
     strength_at_entry: t.strengthAtEntry,
     grade: t.grade ?? null,
     engine_version: t.engineVersion ?? null,
+    engine_revision: t.engineRevision ?? null,
     decision_candle_open_at: t.decisionCandleOpenAt
       ? new Date(t.decisionCandleOpenAt).toISOString()
       : null,

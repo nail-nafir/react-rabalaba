@@ -14,5 +14,11 @@ export const MSCI_INDEX_REVIEWS = [
   { review: "2026-08", type: "quarterly", announcement: "2026-08-12", effective: "2026-09-01" },
   { review: "2026-11", type: "semi_annual", announcement: "2026-11-11", effective: "2026-12-01" },
   { review: "2027-02", type: "quarterly", announcement: "2027-02-09", effective: "2027-03-01" },
+  { review: "2027-05", type: "semi_annual", announcement: "2027-05-10", effective: "2027-05-28" },
+  { review: "2027-08", type: "quarterly", announcement: "2027-08-12", effective: "2027-09-01" },
+  { review: "2027-11", type: "semi_annual", announcement: "2027-11-11", effective: "2027-12-01" },
+  { review: "2028-02", type: "quarterly", announcement: "2028-02-10", effective: "2028-03-01" },
+  { review: "2028-05", type: "semi_annual", announcement: "2028-05-11", effective: "2028-06-01" },
+  { review: "2028-08", type: "quarterly", announcement: "2028-08-14", effective: "2028-09-01" },
 ] as const;
 export const MSCI_REVIEW_URL = "https://www.msci.com/indexes/index-resources/index-review";

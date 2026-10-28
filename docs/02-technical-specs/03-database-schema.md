@@ -66,7 +66,7 @@ erDiagram
 | `touch_last_active` | Baris sendiri | Cap aktivitas |
 | `get_journal_period_config` | Premium | Baca periode aktif |
 | `admin_start_new_journal_period` | Admin | Reset periode atomik |
-| `claim_auto_journal_slot` | Service-role | Klaim slot cron |
+| `claim_auto_journal_slot` | Service-role | Klaim slot cron, hanya saat jurnal aktif |
 | `admin_list_users` | Admin | List user plus profil |
 | `admin_list_access_codes` | Admin | List kode akses |
 | `admin_list_invitations` | Admin | List undangan |
@@ -168,7 +168,7 @@ erDiagram
 | `touch_last_active` | Own-row | Stamp activity |
 | `get_journal_period_config` | Premium | Read active period |
 | `admin_start_new_journal_period` | Admin | Atomic period reset |
-| `claim_auto_journal_slot` | Service-role | Claim cron slot |
+| `claim_auto_journal_slot` | Service-role | Claim cron slot, only while the journal is enabled |
 | `admin_list_users` | Admin | List users plus profiles |
 | `admin_list_access_codes` | Admin | List access codes |
 | `admin_list_invitations` | Admin | List invitations |

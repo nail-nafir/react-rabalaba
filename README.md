@@ -36,7 +36,7 @@ npm run lint           # eslint
 | `npm run build` | `tsc -b && vite build` → `dist/` |
 | `npm run lint` | eslint |
 | `npm test` | `node --test tests/*.test.mjs` (45 file / 422 case) |
-| `npm run build:edge` | esbuild `src/core/edge-engine.ts` → 3 `_engine.mjs` (cron) |
+| `npm run build:edge` | `scripts/build-edge.mjs`: `src/core/edge-engine.ts` → 3 `_engine.mjs` (cron), plus `ENGINE_REVISION` |
 | `npm run deploy:auto-journal` | build:edge + deploy `auto-journal` |
 | `npm run deploy:daily-summary` | build:edge + deploy `daily-summary` |
 | `npm run deploy:asset-discovery` | build:edge + deploy `asset-discovery` |

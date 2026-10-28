@@ -31,7 +31,8 @@ flowchart LR
 
 ### Build Dan Deploy Edge
 - `npm run build` menjalankan typecheck plus Vite build.
-- `npm run build:edge` memakai esbuild ESM neutral dengan alias `@`.
+- `npm run build:edge` menjalankan `scripts/build-edge.mjs`: esbuild ESM neutral dengan alias `@`, plus `ENGINE_REVISION` (hash sumber engine dari `scripts/engine-source.mjs`).
+- Migrasi `20261028000001_journal_integrity.sql` wajib di-push sebelum deploy auto-journal, karena cron menulis kolom `evaluation_checkpoint`, `engine_revision`, dan `last_observed_at`.
 - Output adalah 3 `_engine.mjs` untuk auto-journal, summary, discovery.
 - Deploy memakai `deploy:auto-journal`, `deploy:daily-summary`, `deploy:asset-discovery`.
 
@@ -95,7 +96,8 @@ flowchart LR
 
 ### Edge Build And Deploy
 - `npm run build` runs typecheck plus Vite build.
-- `npm run build:edge` uses neutral ESM esbuild with `@` alias.
+- `npm run build:edge` runs `scripts/build-edge.mjs`: neutral ESM esbuild with `@` alias, plus `ENGINE_REVISION` (engine source hash from `scripts/engine-source.mjs`).
+- Push migration `20261028000001_journal_integrity.sql` before deploying auto-journal, because the cron writes `evaluation_checkpoint`, `engine_revision` and `last_observed_at`.
 - Output is 3 `_engine.mjs` files for auto-journal, summary, discovery.
 - Deploy uses `deploy:auto-journal`, `deploy:daily-summary`, `deploy:asset-discovery`.
 

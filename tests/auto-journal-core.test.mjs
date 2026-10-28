@@ -55,6 +55,7 @@ function makeAsset({
     executionCandleOpenAt,
     outlook: {
       signal,
+      dataQuality: { ready: true },
       strength: neutral ? 10 : 70,
       tier: neutral ? "C" : "B",
       regime: "trending",
@@ -119,7 +120,7 @@ function makeCandleAsset({ symbol, price, openedAtMs, highs, lows, closes, signa
     decisionCandleOpenAt: quoteTime - 60 * 60 * 1000,
     decisionCandleClosedAt: quoteTime,
     executionCandleOpenAt: quoteTime,
-    outlook: { signal, strength: 70, tier: "B" },
+    outlook: { signal, dataQuality: { ready: true }, strength: 70, tier: "B" },
     tradingPlan: null, // already open → never re-emitted; keep emit out of it
     quoteIndicators: {
       open: highs.map(() => price),
@@ -333,6 +334,7 @@ test("runAutoJournal persists a reached TP milestone before the final exit", asy
       stop_moved: true,
       partial_legs: 0,
       runner: false,
+      evaluation_checkpoint: { candleAt: openedAtMs, high: 116, low: 101, milestone: 1 },
     },
   ]);
 });
@@ -377,6 +379,7 @@ test("runAutoJournal raises a short stop one rung behind after TP2", async () =>
       stop_moved: true,
       partial_legs: 0,
       runner: false,
+      evaluation_checkpoint: { candleAt: openedAtMs, high: 100, low: 79, milestone: 2 },
     },
   ]);
 
@@ -887,4 +890,40 @@ test("runAutoJournal: a STALE FOREX quote does not sync/close (guard now covers 
   const { closures } = runAutoJournal([staleForex], openRows, { now });
 
   assert.equal(closures.length, 0, "stale forex skipped (was crypto-only before) → trade untouched");
+});
+
+test("signal episode: a partial or delayed snapshot cannot re-arm a blocked direction", async () => {
+  const { runAutoJournal } = await loadModule(CORE);
+  const now = Date.now();
+  const blocked = {
+    symbol: "AAA", timeframe: "swing", active_signal: null, blocked_signal: "long",
+    last_raw_signal: "long", decision_candle_open_at: null, decision_candle_closed_at: null,
+    entry_price: null, stop_loss: null, take_profits: [], risk_reward_ratio: null,
+    last_observed_at: new Date(now).toISOString(),
+  };
+  // Too few candles: the engine forces neutral with dataQuality.ready = false.
+  const partial = makeAsset({ symbol: "AAA", signal: "neutral", quoteTime: now + 1000 });
+  partial.outlook.dataQuality = { ready: false };
+  const afterPartial = runAutoJournal([partial], [], { now: now + 1000, signalStates: [blocked] })
+    .signalStateUpdates.find((s) => s.symbol === "AAA");
+  assert.equal(afterPartial.blocked_signal, "long", "partial data keeps the block");
+
+  // A delayed response whose decision candle is older than the last observed.
+  const delayed = makeAsset({ symbol: "AAA", signal: "neutral", quoteTime: now, decisionCandleClosedAt: now - 3600_000 });
+  const afterDelayed = runAutoJournal([delayed], [], { now: now + 1000, signalStates: [blocked] })
+    .signalStateUpdates.find((s) => s.symbol === "AAA");
+  assert.equal(afterDelayed.blocked_signal, "long", "an older decision keeps the block");
+
+  const long = makeAsset({ symbol: "AAA", signal: "long", quoteTime: now + 2000, decisionCandleClosedAt: now + 2000 });
+  assert.equal(
+    runAutoJournal([long], [], { now: now + 2000, signalStates: [afterPartial] }).inserts.length,
+    0,
+    "no second trade in the same episode",
+  );
+
+  // A real neutral (ready, newer decision) still re-arms.
+  const neutral = makeAsset({ symbol: "AAA", signal: "neutral", quoteTime: now + 1000, decisionCandleClosedAt: now + 1000 });
+  const rearmed = runAutoJournal([neutral], [], { now: now + 1000, signalStates: [blocked] })
+    .signalStateUpdates.find((s) => s.symbol === "AAA");
+  assert.equal(rearmed.blocked_signal, null);
 });
