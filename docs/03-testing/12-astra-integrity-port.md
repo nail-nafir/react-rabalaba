@@ -27,6 +27,7 @@ Di candle checkpoint, hanya high atau low baru yang bisa memicu TP atau stop. Pe
 - Edge function mengembalikan HTTP 500 kalau ada penulisan jurnal yang gagal. Sebelumnya 200 dengan `ok:false`, yang tercatat sukses di log pg_net.
 - Reversal diabaikan kalau candle keputusannya lebih lama dari `last_observed_at`.
 - Candle bertimestamp masa depan dibuang saat sync TP/SL.
+- Bacaan `journal_signal_states` di cron dipaginasi per 1000 baris (urut `symbol`, `timeframe`). Tanpa itu, state di atas batas 1000 baris PostgREST tidak terbaca, blokir arahnya hilang, dan episode yang sama bisa membuka trade kedua. Temuan crosscheck, bukan dari Astra.
 - `buildFollowedTrade` menolak plan yang levelnya tidak berurutan searah trade, atau yang target-nya kurang dari dua.
 - `engine_revision`: hash sumber engine (`src/core`, `src/constants`, `src/types`) disimpan per trade lewat `scripts/engine-source.mjs`, define vite, dan `scripts/build-edge.mjs`.
 - Jadwal review MSCI diperpanjang sampai Agustus 2028, sesuai PDF resmi MSCI tanggal 12 Agustus 2026.
@@ -49,7 +50,8 @@ Di candle checkpoint, hanya high atau low baru yang bisa memicu TP atau stop. Pe
   - candle checkpoint ditutup lewat close;
   - geometri plan yang salah ditolak.
 - tsc, eslint (di luar folder `research.local`), `npm run build`, `npm run build:edge` (tiga bundle identik), dan build Pages Functions lulus.
-- Replay 13 simbol dari kelima kelas aset menghasilkan 785 trade yang identik dengan superpower. Backtest tidak memakai jalur yang diubah.
+- Replay penuh 164 simbol (dev dan holdout) menghasilkan 11.397 trade yang identik dengan superpower. Backtest tidak memakai jalur yang diubah.
+- Simulasi paginasi dengan PostgREST palsu yang dibatasi 1000 baris membaca 2.345 dari 2.345 state.
 - Migrasi `20261028000001_journal_integrity.sql` diuji di PGlite:
   - aman dijalankan dua kali;
   - kolom baru terbentuk;

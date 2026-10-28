@@ -32,6 +32,7 @@ import {
 const RANGE = "60d";
 const INTERVAL = "1h";
 const FETCH_TIMEOUT_MS = 12_000;
+const STATE_PAGE_SIZE = 1_000;
 // Route through the app's OWN Cloudflare proxy (functions/api/yahoo) by default —
 // the SAME edge/IP the browser uses, so cron and app see byte-identical data
 // (single source of truth). The old direct `query1` path hit Yahoo from the
@@ -239,12 +240,23 @@ Deno.serve(async (req: Request) => {
     .select("*")
     .eq("status", "open");
   if (openErr) return jsonResponse({ error: openErr.message }, 500);
-  const { data: signalStates, error: stateReadError } = await db
-    .from("journal_signal_states")
-    .select("*");
-  if (stateReadError) {
-    return jsonResponse({ error: stateReadError.message }, 500);
+  // Paged past PostgREST's 1000-row cap: a state missing from this read loses
+  // its blocked_signal and lets the same episode open a second trade.
+  const signalStateByKey = new Map<string, Record<string, unknown>>();
+  for (let from = 0; ; from += STATE_PAGE_SIZE) {
+    const { data, error } = await db
+      .from("journal_signal_states")
+      .select("*")
+      .order("symbol")
+      .order("timeframe")
+      .range(from, from + STATE_PAGE_SIZE - 1);
+    if (error) return jsonResponse({ error: error.message }, 500);
+    for (const row of data ?? []) {
+      signalStateByKey.set(signalEpisodeKey(row.symbol, row.timeframe), row);
+    }
+    if ((data ?? []).length < STATE_PAGE_SIZE) break;
   }
+  const signalStates = [...signalStateByKey.values()];
 
   // Universe is DATA-DRIVEN for crypto/US/ID stocks: the active rows in
   // journal_assets (managed via the in-app admin UI) — adding/removing a symbol
