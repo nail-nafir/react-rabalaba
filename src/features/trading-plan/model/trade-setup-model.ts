@@ -158,6 +158,63 @@ export function mapMarkerToCandle(
   return mapped;
 }
 
+export interface ChartViewport {
+  start: number;
+  span: number;
+  presetId?: string;
+}
+
+/**
+ * Clamp a requested chart viewport and normalize back to `null` (Auto mode)
+ * whenever a free pan/zoom lands back on `defaultViewport`. Presets keep their
+ * explicit selection; zooming back from a custom view allows +-1 bar tolerance
+ * for exponential rounding so Auto re-activates cleanly. Pure.
+ */
+export function resolveNextViewport(params: {
+  start: number;
+  span: number;
+  len: number;
+  minSpan: number;
+  maxVisible: number;
+  defaultViewport: { start: number; span: number };
+  presetId?: string;
+  wasAuto: boolean;
+  source?: "pan" | "zoom" | "preset";
+}): ChartViewport | null {
+  const {
+    start,
+    span,
+    len,
+    minSpan,
+    maxVisible,
+    defaultViewport,
+    presetId,
+    wasAuto,
+    source = presetId ? "preset" : "pan",
+  } = params;
+  if (len <= 0) return null;
+  const s = Math.min(
+    Math.max(span, Math.min(minSpan, len)),
+    Math.min(len, maxVisible),
+  );
+  const st = Math.min(Math.max(start, 0), len - s);
+
+  if (!presetId) {
+    const exactDefault =
+      st === defaultViewport.start && s === defaultViewport.span;
+    const nearDefaultZoom =
+      !wasAuto &&
+      source === "zoom" &&
+      Math.abs(st - defaultViewport.start) <= 1 &&
+      Math.abs(s - defaultViewport.span) <= 1;
+    if (exactDefault || nearDefaultZoom) {
+      return null;
+    }
+  }
+
+  return { start: st, span: s, presetId };
+}
+
 /**
  * Default candle window: `span` bars, the same density for every chart. A
  * closed trade that fits in 80% of the frame is centered; a longer one ends at
@@ -306,6 +363,72 @@ export function dateTickIndices(length: number, count = 7): number[] {
   return Array.from(
     new Set(Array.from({ length: count }, (_, i) => Math.round(step * i))),
   );
+}
+
+export interface RibbonPoint {
+  /** Fractional bar index in the visible slice. */
+  x: number;
+  fast: number;
+  slow: number;
+}
+
+export interface RibbonSegment {
+  side: "bull" | "bear";
+  points: RibbonPoint[];
+}
+
+/**
+ * Split aligned fast/slow EMA slices into contiguous bull (fast >= slow) and
+ * bear (fast < slow) polygon segments, inserting linear crossover points so
+ * green and red fills meet cleanly with no gap or twist. Pure.
+ */
+export function buildRibbonSegments(
+  fast: (number | null)[],
+  slow: (number | null)[],
+): RibbonSegment[] {
+  const n = Math.min(fast.length, slow.length);
+  const segments: RibbonSegment[] = [];
+  let current: RibbonSegment | null = null;
+  let prev: { i: number; f: number; s: number } | null = null;
+
+  const flush = () => {
+    if (current && current.points.length >= 2) segments.push(current);
+    current = null;
+  };
+
+  for (let i = 0; i < n; i++) {
+    const f = fast[i];
+    const s = slow[i];
+    if (f === null || s === null || !Number.isFinite(f) || !Number.isFinite(s)) {
+      flush();
+      prev = null;
+      continue;
+    }
+
+    const side: "bull" | "bear" = f >= s ? "bull" : "bear";
+    if (!current || !prev) {
+      current = { side, points: [{ x: i, fast: f, slow: s }] };
+    } else if (current.side === side) {
+      current.points.push({ x: i, fast: f, slow: s });
+    } else {
+      const prevDiff = prev.f - prev.s;
+      const currDiff = f - s;
+      const denom = prevDiff - currDiff;
+      const t = denom !== 0 ? Math.max(0, Math.min(1, prevDiff / denom)) : 0.5;
+      const crossX = prev.i + t;
+      const crossVal = prev.f + t * (f - prev.f);
+      const crossPt: RibbonPoint = { x: crossX, fast: crossVal, slow: crossVal };
+      current.points.push(crossPt);
+      flush();
+      current = {
+        side,
+        points: [crossPt, { x: i, fast: f, slow: s }],
+      };
+    }
+    prev = { i, f, s };
+  }
+  flush();
+  return segments;
 }
 
 /**

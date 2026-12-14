@@ -142,6 +142,31 @@ export interface YahooQuoteSummaryResult {
     trailingEps?: YahooRaw;
     priceToBook?: YahooRaw;
     forwardPE?: YahooRaw;
+    shortPercentOfFloat?: YahooRaw;
+    shortRatio?: YahooRaw;
+    heldPercentInsiders?: YahooRaw;
+    heldPercentInstitutions?: YahooRaw;
+  };
+  majorHoldersBreakdown?: {
+    insidersPercentHeld?: YahooRaw;
+    institutionsPercentHeld?: YahooRaw;
+  };
+  netSharePurchaseActivity?: {
+    period?: string;
+    buyInfoCount?: YahooRaw;
+    sellInfoCount?: YahooRaw;
+    netInfoShares?: YahooRaw;
+    netPercentInsiderShares?: YahooRaw;
+  };
+  insiderTransactions?: {
+    transactions?: Array<{
+      filerName?: string;
+      filerRelation?: string;
+      transactionText?: string;
+      shares?: YahooRaw;
+      value?: YahooRaw;
+      startDate?: YahooRaw;
+    }>;
   };
   financialData?: {
     debtToEquity?: YahooRaw;
@@ -169,6 +194,9 @@ export interface YahooQuoteSummaryResult {
 const QUOTE_SUMMARY_MODULES = [
   "summaryDetail",
   "defaultKeyStatistics",
+  "majorHoldersBreakdown",
+  "netSharePurchaseActivity",
+  "insiderTransactions",
   "financialData",
   "recommendationTrend",
   "calendarEvents",

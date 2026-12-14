@@ -1,10 +1,6 @@
 import { useMemo, useState, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  flexRender,
-  type ColumnDef,
-  type PaginationState,
-} from "@tanstack/react-table";
+import { flexRender, type ColumnDef } from "@tanstack/react-table";
 import {
   AlertCircle,
   Check,
@@ -29,6 +25,7 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { ActionButtonContent } from "@/components/shared/action-button-content";
+import { useTablePagination } from "@/hooks/use-table-pagination";
 import { useAppTable, type DataTableFeatures } from "@/hooks/use-app-table";
 import { cn } from "@/lib/utils";
 import {
@@ -54,10 +51,9 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { useAdminTestimonials } from "@/features/management/hooks/use-admin-testimonials";
+import type { AdminTestimonials } from "@/features/management/hooks/use-admin-testimonials";
 import { formatDateNumeric, formatClock } from "@/lib/formatters";
 import type {
-  FeaturedTestimonialRow,
   TestimonialStatus,
   TestimonialSubmissionRow,
 } from "@/services/supabase/database.types";
@@ -138,8 +134,6 @@ function Rating({ value }: { value: number }) {
   );
 }
 
-
-
 function DeleteTestimonialDialog({
   open,
   onOpenChange,
@@ -209,21 +203,23 @@ function DeleteTestimonialDialog({
   );
 }
 
-type TestimonialActionsProps = {
+type TestimonialActionsProps = Pick<AdminTestimonials,
+  "featured" | "maxSlots" | "approve" | "reject" | "feature" | "unfeature" | "deleteSubmission"
+> & {
   submission: TestimonialSubmissionRow;
-  featured: FeaturedTestimonialRow[];
-  onApprove: (submissionId: string) => Promise<unknown>;
-  onDelete: (submissionId: string) => Promise<unknown>;
 };
 
 function TestimonialActions({
   submission,
   featured,
-  onApprove,
-  onDelete,
+  approve,
+  reject,
+  feature,
+  unfeature,
+  maxSlots,
+  deleteSubmission,
 }: TestimonialActionsProps) {
   const { t } = useTranslation();
-  const { feature, maxSlots } = useAdminTestimonials();
   const [working, setWorking] = useState<WorkingAction>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
 
@@ -238,7 +234,7 @@ function TestimonialActions({
   const handleApprove = async () => {
     setWorking("approve");
     try {
-      await onApprove(submission.id);
+      await approve(submission.id);
       const availableSlots = Array.from({ length: maxSlots }, (_, i) => i + 1);
       const firstAvailable = availableSlots.find(
         (slot) => !featured.some((item) => item.slot === slot),
@@ -261,7 +257,7 @@ function TestimonialActions({
   const handleDelete = async (): Promise<boolean> => {
     setWorking("delete");
     try {
-      await onDelete(submission.id);
+      await deleteSubmission(submission.id);
       toast.success(t("toasts.testimonial_admin.delete_success"));
       return true;
     } catch {
@@ -295,6 +291,7 @@ function TestimonialActions({
         )}
         {submission.status !== "rejected" && (
           <RejectTestimonialDialog
+            reject={reject}
             submission={submission}
             trigger={
               <Button
@@ -311,6 +308,10 @@ function TestimonialActions({
         )}
         {submission.status === "approved" && (
           <FeatureTestimonialDialog
+            featured={featured}
+            maxSlots={maxSlots}
+            feature={feature}
+            unfeature={unfeature}
             submission={submission}
             trigger={
               <Button
@@ -405,7 +406,7 @@ function SkeletonRows() {
   ));
 }
 
-export function TestimonialsTable() {
+export function TestimonialsTable({ testimonials }: { testimonials: AdminTestimonials }) {
   "use no memo";
   const { t } = useTranslation();
   const {
@@ -415,12 +416,12 @@ export function TestimonialsTable() {
     isError,
     refetch,
     approve,
+    reject,
+    feature,
+    unfeature,
+    maxSlots,
     deleteSubmission,
-  } = useAdminTestimonials();
-  const [pagination, setPagination] = useState<PaginationState>({
-    pageIndex: 0,
-    pageSize: 10,
-  });
+  } = testimonials;
 
   const columns = useMemo<ColumnDef<DataTableFeatures, TestimonialSubmissionRow>[]>(
     () => [
@@ -547,27 +548,34 @@ export function TestimonialsTable() {
             <TestimonialActions
               submission={row.original}
               featured={featured}
-              onApprove={approve}
-              onDelete={deleteSubmission}
+              approve={approve}
+              reject={reject}
+              feature={feature}
+              unfeature={unfeature}
+              maxSlots={maxSlots}
+              deleteSubmission={deleteSubmission}
             />
           </div>
         ),
       },
     ],
-    [approve, deleteSubmission, featured, t],
+    [approve, deleteSubmission, featured, reject, feature, unfeature, maxSlots, t],
   );
 
+  const { pagination, onPaginationChange } = useTablePagination(submissions.length);
   const table = useAppTable({
     data: submissions,
     columns,
     state: { pagination },
-    onPaginationChange: setPagination,
+    onPaginationChange,
+    autoResetPageIndex: false,
+    getRowId: (row) => row.id,
   });
 
   return (
     <div className="space-y-4">
       {/* Table Container */}
-      <div className="rounded-md border overflow-hidden shadow-sm">
+      <div className="rounded-md border overflow-hidden shadow-sm" aria-busy={isLoading}>
         {isError && submissions.length === 0 ? (
           <Empty role="alert">
             <EmptyHeader>

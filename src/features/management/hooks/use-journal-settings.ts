@@ -6,14 +6,12 @@
  * RLS gates writes to admins; the cron uses the service-role key. See
  * [[journal-universe-data-driven]], [[use-journal-assets]].
  */
-import { useCallback } from "react";
+import { useCallback, useMemo } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/services/supabase/client";
 import type { JournalSettingsRow } from "@/services/supabase/database.types";
 import { useAuth } from "@/features/auth/hooks/use-auth";
 import { usePremiumAccess } from "@/features/auth/hooks/use-premium-access";
-
-const QUERY_KEY = ["journal-settings"] as const;
 
 /** The admin-editable subset (id/last_run_at/updated_* are server-managed). */
 export type JournalSettingsPatch = Partial<
@@ -33,15 +31,16 @@ export type JournalSettingsPatch = Partial<
   >
 >;
 
-export function useJournalSettings() {
+export function useJournalSettings(enabled = true) {
   const { user } = useAuth();
   const { isAdmin } = usePremiumAccess();
   const userId = user?.id ?? null;
   const queryClient = useQueryClient();
+  const queryKey = useMemo(() => ["journal-settings", userId], [userId]);
 
   const { data: settings, isLoading, isError, refetch } = useQuery({
-    queryKey: QUERY_KEY,
-    enabled: isAdmin,
+    queryKey,
+    enabled: isAdmin && enabled,
     staleTime: 60_000,
     queryFn: async () => {
       const { data, error } = await supabase
@@ -59,10 +58,10 @@ export function useJournalSettings() {
     async (patch: JournalSettingsPatch) => {
       if (!userId) throw new Error("Authentication required");
       const previous = queryClient.getQueryData<JournalSettingsRow | null>(
-        QUERY_KEY,
+        queryKey,
       );
       // Optimistic so the switch/select responds instantly.
-      queryClient.setQueryData<JournalSettingsRow | null>(QUERY_KEY, (prev) =>
+      queryClient.setQueryData<JournalSettingsRow | null>(queryKey, (prev) =>
         prev ? { ...prev, ...patch } : prev,
       );
       const { data, error } = await supabase
@@ -76,14 +75,14 @@ export function useJournalSettings() {
         .select("id")
         .maybeSingle();
       if (error) {
-        queryClient.setQueryData(QUERY_KEY, previous);
+        queryClient.setQueryData(queryKey, previous);
         throw error;
       }
       if (!data) {
-        queryClient.setQueryData(QUERY_KEY, previous);
+        queryClient.setQueryData(queryKey, previous);
         throw new Error("Journal settings update was not applied");
       }
-      await queryClient.invalidateQueries({ queryKey: QUERY_KEY });
+      await queryClient.invalidateQueries({ queryKey });
       if ("journal_period_months" in patch) {
         await Promise.all([
           queryClient.invalidateQueries({
@@ -93,7 +92,7 @@ export function useJournalSettings() {
         ]);
       }
     },
-    [userId, queryClient],
+    [userId, queryClient, queryKey],
   );
 
   const startNewPeriod = useCallback(async () => {
@@ -103,12 +102,12 @@ export function useJournalSettings() {
     );
     if (error) throw error;
     await Promise.all([
-      queryClient.invalidateQueries({ queryKey: QUERY_KEY }),
+      queryClient.invalidateQueries({ queryKey }),
       queryClient.invalidateQueries({ queryKey: ["journal-period-config"] }),
       queryClient.invalidateQueries({ queryKey: ["journal-trades"] }),
     ]);
     return data;
-  }, [userId, queryClient]);
+  }, [userId, queryClient, queryKey]);
 
   return { settings, isLoading, isError, refetch, update, startNewPeriod };
 }

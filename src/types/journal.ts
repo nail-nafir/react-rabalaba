@@ -40,6 +40,7 @@ export interface JournalTradeRow {
   decision_candle_open_at: string | null;
   decision_candle_closed_at: string | null;
   regime: MarketRegime | null;
+  trend_at_entry?: TrendDirection | null;
   higher_timeframe_trend: TrendDirection | null;
   direction_score: number | null;
   status: JournalStatus;
@@ -73,6 +74,11 @@ export interface JournalSignalStateRow {
   symbol: string;
   timeframe: string;
   active_signal: FollowSignal | null;
+  /** Natural engine calculation snapshot persisted at signal entry so terminal,
+   *  dialog, share card, and journal share one authentic state until exit. */
+  active_trend?: TrendDirection | null;
+  active_strength?: number | null;
+  active_tier?: SignalTier | null;
   blocked_signal: FollowSignal | null;
   last_raw_signal: SignalDirection;
   decision_candle_open_at: string | null;

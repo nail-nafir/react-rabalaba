@@ -27,11 +27,11 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { useAdminTestimonials } from "@/features/management/hooks/use-admin-testimonials";
+import type { AdminTestimonials } from "@/features/management/hooks/use-admin-testimonials";
 import { cn } from "@/lib/utils";
 import type { TestimonialSubmissionRow } from "@/services/supabase/database.types";
 
-interface FeatureTestimonialDialogProps {
+interface FeatureTestimonialDialogProps extends Pick<AdminTestimonials, "featured" | "feature" | "unfeature" | "maxSlots"> {
   submission: TestimonialSubmissionRow;
   trigger?: ReactElement;
   open?: boolean;
@@ -40,12 +40,15 @@ interface FeatureTestimonialDialogProps {
 
 export function FeatureTestimonialDialog({
   submission,
+  featured,
+  feature,
+  unfeature,
+  maxSlots,
   trigger,
   open: controlledOpen,
   onOpenChange: setControlledOpen,
 }: FeatureTestimonialDialogProps) {
   const { t } = useTranslation();
-  const { featured, feature, unfeature, maxSlots } = useAdminTestimonials();
 
   const [internalOpen, setInternalOpen] = useState(false);
   const open = controlledOpen ?? internalOpen;
@@ -170,7 +173,7 @@ export function FeatureTestimonialDialog({
     }
   };
 
-  const occupiedCount = featured.length;
+  const occupiedCount = featured.filter((item) => item.slot <= maxSlots).length;
   const emptyCount = Math.max(0, maxSlots - occupiedCount);
 
   return (

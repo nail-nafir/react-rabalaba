@@ -8,10 +8,7 @@ import {
   computePnl,
   deriveFollowProgress,
 } from "@/core/trade/follow-trade-model";
-import {
-  computeTradeChartWindow,
-  fitTradeWindowCandles,
-} from "@/features/follow-trade/model/trade-chart-window";
+import { computeTradeChartWindow } from "@/features/follow-trade/model/trade-chart-window";
 import { LifecycleBadge, TpProgress } from "./follow-status";
 import {
   closeMarkerLabel,
@@ -21,7 +18,6 @@ import {
 import {
   formatPrice,
   formatRatio,
-  formatDayMonth,
   formatClock,
 } from "@/lib/formatters";
 import {
@@ -36,7 +32,6 @@ import { buildTradeResearchContext } from "@/features/chat/terminal-context-buil
 import type { TerminalResearchContext } from "@/features/chat/terminal-context";
 import { useAppDispatch } from "@/store/hooks";
 import { uiActions } from "@/store/slices/ui-slice";
-
 import {
   Dialog,
   DialogClose,
@@ -69,8 +64,32 @@ import { SIGNAL_COLORS, PALETTE, SIGNAL_LABEL_KEYS } from "@/constants";
 import type { FollowedTrade } from "@/core/trade/follow-trade-model";
 import type { TradingPlan, SignalDirection } from "@/types/asset";
 import type { ChartMarker } from "@/features/trading-plan/model/trade-setup-model";
+import type { ChartShareSnapshot } from "@/features/trading-plan/model/chart-indicators";
 
 const EMPTY_SIBLINGS: FollowedTrade[] = [];
+
+function formatTradeDuration(
+  durationMs: number,
+  t: (key: string, opts?: Record<string, unknown>) => string,
+): string | null {
+  if (!Number.isFinite(durationMs) || durationMs < 60_000) return null;
+  const totalMinutes = Math.floor(durationMs / 60_000);
+  if (totalMinutes < 60) {
+    return t("journal.duration_minute", { count: totalMinutes });
+  }
+  const totalHours = Math.floor(totalMinutes / 60);
+  const remMinutes = totalMinutes % 60;
+  if (totalHours < 24) {
+    return remMinutes > 0
+      ? `${t("journal.duration_hour", { count: totalHours })} ${t("journal.duration_minute", { count: remMinutes })}`
+      : t("journal.duration_hour", { count: totalHours });
+  }
+  const days = Math.floor(totalHours / 24);
+  const remHours = totalHours % 24;
+  return remHours > 0
+    ? `${t("journal.duration_day", { count: days })} ${t("journal.duration_hour", { count: remHours })}`
+    : t("journal.duration_day", { count: days });
+}
 
 export interface TradeDetailDialogProps {
   /** Last opened trade, kept while the dialog animates out. */
@@ -96,10 +115,6 @@ function buildPlanFromTrade(trade: FollowedTrade): TradingPlan {
   return {
     entry: trade.entryPrice,
     stopLoss: trade.stopLoss,
-    // A trade may carry fewer than 3 TPs (or none). TradingPlan requires
-    // takeProfit1/2 as numbers, so missing ones become NaN — non-finite levels
-    // are dropped by buildTradeSetupModel, instead of fabricating fake TP
-    // levels at the entry price (which rendered "+0.0R" TP cards).
     takeProfit1: trade.takeProfits[0] ?? Number.NaN,
     takeProfit2: trade.takeProfits[1] ?? Number.NaN,
     takeProfit3: trade.takeProfits[2],
@@ -120,7 +135,7 @@ export function TradeDetailDialog({
   const handingOffToSensei = useRef(false);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:w-[calc(100%-2rem)] sm:max-w-4xl max-h-[85vh] border border-border text-foreground flex flex-col gap-0 p-0 overflow-hidden"
+      <DialogContent className="sm:w-[calc(100%-2rem)] sm:max-w-4xl max-h-[85vh] ring-0 border border-border text-foreground flex flex-col gap-0 p-0 overflow-hidden"
         onCloseAutoFocus={(event) => {
           if (handingOffToSensei.current) event.preventDefault();
           handingOffToSensei.current = false;
@@ -148,22 +163,21 @@ function TradeDetailReadyDialog({
 }) {
   const { t, i18n } = useTranslation();
   const dispatch = useAppDispatch();
-  const [showEma20, setShowEma20] = useState(true);
-  const [showEma50, setShowEma50] = useState(true);
+  const [showRibbon, setShowRibbon] = useState(true);
+  const [showKeyLevels, setShowKeyLevels] = useState(true);
+  const [showEma20, setShowEma20] = useState(false);
+  const [showEma50, setShowEma50] = useState(false);
   const [showEma200, setShowEma200] = useState(false);
   const [showBollingerBands, setShowBollingerBands] = useState(false);
-  const [showVolume, setShowVolume] = useState(false);
+  const [showVolume, setShowVolume] = useState(true);
   const [showRsi, setShowRsi] = useState(false);
+  const [showStochRsi, setShowStochRsi] = useState(false);
   const [showZones, setShowZones] = useState(true);
   const [showGrid, setShowGrid] = useState(true);
 
+  const [openedNowMs] = useState(() => Date.now());
   const isClosed = trade.status !== "open";
 
-  // Per-symbol sequence number (cosmetic). Only trades of the SAME symbol are
-  // counted, sorted by open time asc with a deterministic id tiebreak — stable
-  // across closes/updates since open time is immutable. Null when the trade is
-  // not found among siblings (e.g. the caller passed an empty/partial list), in
-  // which case the badge is hidden.
   const tradeNumber = useMemo(() => {
     if (siblings.length === 0) return null;
     const sameSymbol = siblings.filter((s) => s.symbol === trade.symbol);
@@ -176,9 +190,6 @@ function TradeDetailReadyDialog({
     return idx === -1 ? null : idx + 1;
   }, [siblings, trade.id, trade.symbol]);
 
-  // CLOSED trades chart ONE continuous series up to now: the default frame
-  // centers on the trade, and panning right reaches the current market — no
-  // separate "current" mode.
   const chartWindow = useMemo(
     () =>
       isClosed && trade.closedAt != null
@@ -186,11 +197,6 @@ function TradeDetailReadyDialog({
         : null,
     [trade, isClosed],
   );
-  // Open trades, and closed ones still inside the live 60d/1h series, chart
-  // that series through useMarketData: the same request (and cache) as the
-  // Market dialog, so every chart has the same history. Only an older closed
-  // trade fetches its own window. Memoize the symbols array so its input is
-  // identity-stable (a fresh [trade.symbol] each render churns the query).
   const liveChart = !isClosed || chartWindow?.live === true;
   const symbols = useMemo(
     () => (liveChart ? [trade.symbol] : []),
@@ -226,7 +232,6 @@ function TradeDetailReadyDialog({
   const chartFetching = liveChart ? liveFetching : periodFetching;
   const retryChart = liveChart ? refetchLive : refetchPeriod;
 
-  // Build the trading plan from the running/saved setup data
   const tradingPlan = useMemo(() => buildPlanFromTrade(trade), [trade]);
   const livePrice = asset?.price ?? trade.entryPrice;
   const displayPrice = isClosed
@@ -238,17 +243,11 @@ function TradeDetailReadyDialog({
     return computePnl(trade, displayPrice);
   }, [trade, displayPrice]);
 
-  // Running protection is replayed live; closed rows use their persisted exit.
   const progress = useMemo(
     () => deriveFollowProgress(trade, livePrice, candles),
     [candles, livePrice, trade],
   );
 
-  // Entry/close annotations for the chart: always show entry; add the close
-  // marker only when the trade is closed, colored by realized outcome and
-  // labeled by how the position left (e.g. "SL TP1" after a v7 TP2).
-  // Candle timestamps are in SECONDS (Yahoo), but followedAt/closedAt are ms
-  // (Date.now()), so convert to seconds to keep the marker on the same axis.
   const markers = useMemo<ChartMarker[]>(() => {
     const toSec = (ms: number) => Math.floor(ms / 1000);
     const list: ChartMarker[] = [
@@ -277,7 +276,6 @@ function TradeDetailReadyDialog({
     return list;
   }, [trade, isClosed, progress, t]);
 
-  // Engine-v8 runner: rungs past TP3 and the active stop, drawn on the chart.
   const runner = useMemo(
     () => runnerLadder(trade, progress.rungReached, !isClosed),
     [trade, progress.rungReached, isClosed],
@@ -296,8 +294,6 @@ function TradeDetailReadyDialog({
     () =>
       buildTradeResearchContext({
         trade,
-        // The live asset only charts a closed trade; its context stays the
-        // trade's own, without today's outlook.
         asset: isClosed ? undefined : asset,
         candles,
         tradingPlan,
@@ -325,32 +321,24 @@ function TradeDetailReadyDialog({
   };
 
   const { isSharing, shareSetup } = useShareSetup();
-
-  // The share card is a static image — it can't zoom, so hand it the default
-  // frame (whole trade centered) instead of the full fetched range the
-  // interactive chart pans through.
-  const shareCandles = useMemo(
-    () =>
-      isClosed && chartWindow
-        ? fitTradeWindowCandles(
-            candles,
-            chartWindow.focusStart,
-            chartWindow.focusEnd,
-          )
-        : candles,
-    [isClosed, chartWindow, candles],
-  );
+  const chartSnapshotRef = useRef<ChartShareSnapshot | null>(null);
 
   const handleShare = () => {
+    const snap = chartSnapshotRef.current;
     shareSetup({
       symbol: trade.symbol,
       name: trade.name,
       signal: trade.signal,
+      trend:
+        trade.trendAtEntry ??
+        asset?.outlook?.trend ??
+        trade.higherTimeframeTrend,
       strength: trade.strengthAtEntry ?? 0,
       grade: trade.grade,
       currentPrice: displayPrice,
+      changePercent: isClosed ? undefined : changePercent,
       assetType: trade.assetType,
-      candles: shareCandles,
+      candles,
       tradingPlan,
       isPosition: true,
       closed: isClosed,
@@ -368,68 +356,137 @@ function TradeDetailReadyDialog({
       pnlPct: pnl.pct,
       pnlR: pnl.r,
       markers,
+      runner,
+      timeframe: snap?.timeframe,
+      viewport: snap ? { start: snap.start, span: snap.span } : undefined,
+      showRibbon,
+      showKeyLevels,
+      showEma20,
+      showEma50,
+      showEma200,
+      showBollingerBands,
+      showVolume,
+      showRsi,
+      showStochRsi,
+      showZones,
+      showGrid,
     });
   };
 
   const signal: SignalDirection = trade.signal;
   const formatTradeDate = (timestamp: number) => {
-    const sec = timestamp / 1000;
-    return `${formatDayMonth(sec, i18n.language)} ${formatClock(sec)}`;
+    const dayLabel = new Intl.DateTimeFormat(i18n.language, {
+      day: "numeric",
+      month: "long",
+    }).format(timestamp);
+    return `${dayLabel}, ${formatClock(timestamp / 1000)}`;
   };
   const formattedFollowedDate = formatTradeDate(trade.followedAt);
   const formattedClosedDate = trade.closedAt
     ? formatTradeDate(trade.closedAt)
     : null;
-  const priceLabel = isClosed
-    ? t("journal.close_price")
-    : t("journal.current_price");
-  const chartTitle = isClosed
-    ? t("journal.trade_detail")
-    : t("journal.open_position");
+  const durationLabel = formatTradeDuration(
+    (isClosed && trade.closedAt != null ? trade.closedAt : openedNowMs) -
+      trade.followedAt,
+    t,
+  );
+  const planTitle = isClosed ? (
+    t("dialog.execution_summary")
+  ) : (
+    <span className="inline-flex items-center gap-1.5 text-foreground">
+      <span
+        aria-hidden="true"
+        className="size-1.5 shrink-0 rounded-full bg-emerald-500"
+      />
+      <span>{t("journal.open_position")}</span>
+    </span>
+  );
+
+  const executionFooter = (
+    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[11px] tabular-nums">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span className="inline-flex items-baseline gap-1.5">
+          <span className="text-muted-foreground">
+            {t("journal.datetime_entry")}
+          </span>
+          <span className="font-semibold text-foreground">
+            {formattedFollowedDate}
+          </span>
+        </span>
+        {formattedClosedDate && (
+          <>
+            <span aria-hidden="true" className="text-muted-foreground/40">
+              •
+            </span>
+            <span className="inline-flex items-baseline gap-1.5">
+              <span className="text-muted-foreground">
+                {t("journal.datetime_closed")}
+              </span>
+              <span className="font-semibold text-foreground">
+                {formattedClosedDate}
+              </span>
+            </span>
+          </>
+        )}
+      </div>
+      {durationLabel && (
+        <span className="inline-flex items-baseline gap-1.5">
+          <span className="text-muted-foreground">
+            {t("journal.duration_label")}
+          </span>
+          <span className="font-semibold text-foreground">{durationLabel}</span>
+        </span>
+      )}
+    </div>
+  );
+
   return (
     <>
-      <DialogHeader className="shrink-0 bg-popover p-4 pb-0">
-        <DialogTitle className="text-lg font-bold text-foreground flex items-center gap-2">
-          {trade.symbol}
-          <Badge
-            variant="outline"
-            className={cn(
-              "font-bold tracking-wider uppercase text-[10px] rounded-md",
-              SIGNAL_COLORS[trade.signal].bg,
-              SIGNAL_COLORS[trade.signal].text,
-              SIGNAL_COLORS[trade.signal].border,
-            )}
-          >
-            {t(SIGNAL_LABEL_KEYS[trade.signal])}
-          </Badge>
-          {tradeNumber !== null && (
-            <Badge
-              variant="outline"
-              className={cn(
-                "font-bold tracking-wider uppercase text-[10px] rounded-md",
-                SIGNAL_COLORS.neutral.bg,
-                SIGNAL_COLORS.neutral.text,
-                SIGNAL_COLORS.neutral.border,
+      <DialogHeader className="shrink-0 bg-popover px-4 pt-4 pb-0">
+        {/* Row 1: Identity left (clear of Close X) */}
+        <div className="flex items-start justify-between gap-3 pr-8">
+          <div className="min-w-0">
+            <DialogTitle className="flex flex-wrap items-center gap-2 text-lg font-bold tracking-tight text-foreground">
+              <span>{trade.symbol}</span>
+              <Badge
+                variant="outline"
+                className={cn(
+                  "rounded-md text-[10px] font-bold uppercase tracking-wider",
+                  SIGNAL_COLORS[trade.signal].bg,
+                  SIGNAL_COLORS[trade.signal].text,
+                  SIGNAL_COLORS[trade.signal].border,
+                )}
+              >
+                {t(SIGNAL_LABEL_KEYS[trade.signal])}
+              </Badge>
+              {tradeNumber !== null && (
+                <Badge
+                  variant="outline"
+                  className={cn(
+                    "rounded-md text-[10px] font-bold uppercase tracking-wider",
+                    SIGNAL_COLORS.neutral.bg,
+                    SIGNAL_COLORS.neutral.text,
+                    SIGNAL_COLORS.neutral.border,
+                  )}
+                >
+                  #{tradeNumber}
+                </Badge>
               )}
-            >
-              #{tradeNumber}
-            </Badge>
-          )}
-        </DialogTitle>
-        <DialogDescription className="text-xs text-muted-foreground leading-relaxed mt-1">
-          {trade.name} ·{" "}
-          {t(`common.asset_types.${trade.assetType.replaceAll("-", "_")}`)}
-        </DialogDescription>
+              <LifecycleBadge open={progress.lifecycle === "open"} />
+            </DialogTitle>
+            <DialogDescription className="mt-0.5 truncate text-xs text-muted-foreground">
+              {trade.name} ·{" "}
+              {t(`common.asset_types.${trade.assetType.replaceAll("-", "_")}`)}
+            </DialogDescription>
+          </div>
+        </div>
 
-        {/* Price + P/L row */}
+        {/* Row 2: Hero Price anchored LEFT, Hero PnL + TP progress prominent RIGHT (ZERO meta-badge row) */}
         {chartLoading && !isClosed ? (
           <div className="mt-2 flex items-end justify-between gap-3">
-            <div className="min-w-0 space-y-1">
-              <Skeleton className="h-3 w-24" />
-              <div className="flex min-w-0 items-end gap-3">
-                <Skeleton className="h-8 w-32 max-w-full" />
-                <Skeleton className="h-4 w-16 shrink-0" />
-              </div>
+            <div className="flex min-w-0 items-end gap-2.5">
+              <Skeleton className="h-8 w-32 max-w-full" />
+              <Skeleton className="h-4 w-16 shrink-0" />
             </div>
             <div className="flex shrink-0 flex-col items-end gap-1">
               <Skeleton className="h-6 w-20" />
@@ -437,210 +494,195 @@ function TradeDetailReadyDialog({
             </div>
           </div>
         ) : (
-          <div className="flex items-end justify-between gap-3 mt-2">
-            <div className="space-y-1 min-w-0">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-                {priceLabel}
-              </p>
-              <div className="flex items-end gap-3 min-w-0">
-                <span className="text-xl sm:text-3xl font-bold wrap-break-word">
-                  {formatPrice(displayPrice, trade.assetType)}
+          <div className="mt-2 flex flex-wrap items-end justify-between gap-3">
+            <div className="flex min-w-0 items-baseline gap-2 tabular-nums">
+              <span className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl wrap-break-word">
+                {formatPrice(displayPrice, trade.assetType)}
+              </span>
+              {isClosed ? (
+                <span className="text-xs font-medium text-muted-foreground">
+                  {t("journal.close_price")}
                 </span>
-                {!isClosed && (
-                  <PercentageChange
-                    value={changePercent}
-                    className="text-sm pb-1"
-                  />
-                )}
-              </div>
+              ) : (
+                <PercentageChange
+                  value={changePercent}
+                  className="text-sm font-semibold"
+                />
+              )}
             </div>
-            <div className="text-right leading-tight">
-              <div className={`text-xl font-bold ${pnlColor.text}`}>
-                {sign(pnl.pct)}
-                {pnl.pct.toFixed(2)}%
-              </div>
-              <div className={`text-xs font-semibold ${pnlColor.text}`}>
-                {sign(pnl.r)}
-                {formatRatio(pnl.r)}R
+
+            <div className="flex items-center gap-2.5">
+              {(progress.tpTotal > 0 || progress.slHit) && (
+                <div className="flex items-center gap-1">
+                  <TpProgress
+                    reached={progress.tpReached}
+                    secured={progress.tpSecured}
+                    total={progress.tpTotal}
+                    runner={progress.runner}
+                    exitReason={progress.exitReason}
+                    pnlTone={pnlTone}
+                    isClosed={progress.lifecycle !== "open"}
+                    size="sm"
+                    variant="badge"
+                    showJourney
+                  />
+                </div>
+              )}
+              <div className="text-right leading-tight tabular-nums">
+                <div className={cn("text-xl font-bold", pnlColor.textStrong)}>
+                  {sign(pnl.pct)}
+                  {pnl.pct.toFixed(2)}%
+                </div>
+                <div className={cn("text-xs font-semibold", pnlColor.textStrong)}>
+                  {sign(pnl.r)}
+                  {formatRatio(pnl.r)}R
+                </div>
               </div>
             </div>
           </div>
         )}
 
-        {/* Meta badges */}
-        <div className="flex items-center gap-2 mt-3 flex-wrap">
-          <Badge
-            variant="outline"
-            className={cn(
-              "w-fit rounded-md text-[10px] font-bold uppercase tracking-wider",
-              PALETTE.positive.bg,
-              PALETTE.positive.border,
-              PALETTE.positive.text,
-            )}
-          >
-            {t("journal.datetime_entry")} {formattedFollowedDate}
-          </Badge>
-          {formattedClosedDate && (
-            <Badge
-              variant="outline"
-              className={cn(
-                "w-fit rounded-md text-[10px] font-bold uppercase tracking-wider",
-                PALETTE.positive.bg,
-                PALETTE.positive.border,
-                PALETTE.positive.text,
-              )}
-            >
-              {t("journal.datetime_closed")} {formattedClosedDate}
-            </Badge>
-          )}
-          {(progress.tpTotal > 0 || progress.slHit) && (
-            <TpProgress
-              reached={progress.tpReached}
-              secured={progress.tpSecured}
-              total={progress.tpTotal}
-              runner={progress.runner}
-              exitReason={progress.exitReason}
-              pnlTone={pnlTone}
-              isClosed={progress.lifecycle !== "open"}
-              size="sm"
-              variant="badge"
-              showJourney
-            />
-          )}
-          <LifecycleBadge open={progress.lifecycle === "open"} />
-        </div>
-        <Separator className="mt-4" />
+        <Separator className="mt-3" />
       </DialogHeader>
 
-      <div className="flex-1 min-h-0 flex flex-col space-y-6 p-4 overflow-y-auto">
-        {/* Trading Plan Chart — uses the saved setup, not the live signal.
-              The header (title + share) stays mounted through loading/empty
-              states; the chart settings live inside the chart itself. */}
-        <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Target className="h-4 w-4 text-primary" />
-              <h3 className="text-sm font-semibold">{chartTitle}</h3>
-            </div>
-            <div className="flex items-center gap-2">
-              <DialogClose asChild>
+      <div className="flex-1 min-h-0 overflow-y-auto p-4">
+        {chartLoading ? (
+          <div
+            role="status"
+            className="flex items-center justify-center gap-2 py-20 text-sm text-muted-foreground"
+          >
+            <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
+            {t("dialog.loading")}
+          </div>
+        ) : chartError && candles.length === 0 ? (
+          <Empty role="alert">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <AlertCircle aria-hidden="true" />
+              </EmptyMedia>
+              <EmptyTitle>{t("common.load_error_title")}</EmptyTitle>
+              <EmptyDescription>
+                {t("common.load_error_description")}
+              </EmptyDescription>
+            </EmptyHeader>
+            <EmptyContent>
+              <Button
+                size="lg"
+                onClick={() => {
+                  if (retryChart) void retryChart();
+                }}
+                disabled={chartFetching || !retryChart}
+                aria-busy={chartFetching}
+              >
+                <RefreshCw data-icon="inline-start" />
+                {t("common.retry")}
+              </Button>
+            </EmptyContent>
+          </Empty>
+        ) : candles.length > 0 ? (
+          <TradeSetupChart
+            candles={candles}
+            plan={tradingPlan}
+            signal={signal}
+            assetType={trade.assetType}
+            currentPrice={displayPrice}
+            markers={markers}
+            runner={runner}
+            planTitle={planTitle}
+            planFooter={executionFooter}
+            showRibbon={showRibbon}
+            onShowRibbonChange={setShowRibbon}
+            showKeyLevels={showKeyLevels}
+            onShowKeyLevelsChange={setShowKeyLevels}
+            showVolume={showVolume}
+            onShowVolumeChange={setShowVolume}
+            showRsi={showRsi}
+            onShowRsiChange={setShowRsi}
+            showStochRsi={showStochRsi}
+            onShowStochRsiChange={setShowStochRsi}
+            snapshotRef={chartSnapshotRef}
+            actions={
+              <>
+                <DialogClose asChild>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    onClick={handleAskSensei}
+                    aria-label={t("chat.ask_sensei")}
+                    title={t("chat.ask_sensei")}
+                    className="size-11 cursor-pointer sm:size-7"
+                  >
+                    <Bot className="size-3.5" aria-hidden="true" />
+                  </Button>
+                </DialogClose>
                 <Button
                   type="button"
                   variant="ghost"
                   size="icon-sm"
-                  onClick={handleAskSensei}
-                  aria-label={t("chat.ask_sensei")}
-                  title={t("chat.ask_sensei")}
+                  onClick={handleShare}
+                  disabled={isSharing || chartLoading || candles.length === 0}
+                  title={t("dialog.share")}
+                  aria-label={t("dialog.share")}
                   className="size-11 cursor-pointer sm:size-7"
                 >
-                  <Bot className="size-3.5" aria-hidden="true" />
+                  {isSharing ? (
+                    <Loader2
+                      className="size-3.5 animate-spin"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <Share2 className="size-3.5" aria-hidden="true" />
+                  )}
                 </Button>
-              </DialogClose>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                onClick={handleShare}
-                disabled={isSharing || chartLoading || candles.length === 0}
-                title={t("dialog.share")}
-                aria-label={t("dialog.share")}
-                className="size-11 cursor-pointer sm:size-7"
-              >
-                {isSharing ? (
-                  <Loader2 data-icon="inline-start" className="animate-spin" />
-                ) : (
-                  <Share2 data-icon="inline-start" />
-                )}
-              </Button>
-            </div>
-          </div>
-
-          {chartLoading ? (
-            // Loading lives here, not in the top bar: the dialog opened in place.
-            <div
-              role="status"
-              className="flex items-center justify-center gap-2 py-20 text-sm text-muted-foreground"
-            >
-              <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
-              {t("dialog.loading")}
-            </div>
-          ) : chartError && candles.length === 0 ? (
-            <Empty role="alert">
-              <EmptyHeader>
-                <EmptyMedia variant="icon">
-                  <AlertCircle aria-hidden="true" />
-                </EmptyMedia>
-                <EmptyTitle>{t("common.load_error_title")}</EmptyTitle>
-                <EmptyDescription>
-                  {t("common.load_error_description")}
-                </EmptyDescription>
-              </EmptyHeader>
-              <EmptyContent>
-                <Button
-                  size="lg"
-                  onClick={() => {
-                    if (retryChart) void retryChart();
-                  }}
-                  disabled={chartFetching || !retryChart}
-                  aria-busy={chartFetching}
-                >
-                  <RefreshCw data-icon="inline-start" />
-                  {t("common.retry")}
-                </Button>
-              </EmptyContent>
-            </Empty>
-          ) : candles.length > 0 ? (
-            <TradeSetupChart
-              candles={candles}
-              plan={tradingPlan}
-              signal={signal}
-              assetType={trade.assetType}
-              currentPrice={displayPrice}
-              markers={markers}
-              runner={runner}
-              settings={
-                <TradeSetupChartSettings
-                  showEma20={showEma20}
-                  onShowEma20Change={setShowEma20}
-                  showEma50={showEma50}
-                  onShowEma50Change={setShowEma50}
-                  showEma200={showEma200}
-                  onShowEma200Change={setShowEma200}
-                  showBollingerBands={showBollingerBands}
-                  onShowBollingerBandsChange={setShowBollingerBands}
-                  showVolume={showVolume}
-                  onShowVolumeChange={setShowVolume}
-                  showRsi={showRsi}
-                  onShowRsiChange={setShowRsi}
-                  showZones={showZones}
-                  onShowZonesChange={setShowZones}
-                  showGrid={showGrid}
-                  onShowGridChange={setShowGrid}
-                />
-              }
-              showEma20={showEma20}
-              showEma50={showEma50}
-              showEma200={showEma200}
-              showBollingerBands={showBollingerBands}
-              showVolume={showVolume}
-              showRsi={showRsi}
-              showZones={showZones}
-              showGrid={showGrid}
-            />
-          ) : (
-            <Empty>
-              <EmptyHeader>
-                <EmptyMedia variant="icon">
-                  <Target aria-hidden="true" />
-                </EmptyMedia>
-                <EmptyTitle>{t("dialog.not_enough_data")}</EmptyTitle>
-                <EmptyDescription>
-                  {t("dialog.not_enough_data_desc")}
-                </EmptyDescription>
-              </EmptyHeader>
-            </Empty>
-          )}
-        </div>
+              </>
+            }
+            settings={
+              <TradeSetupChartSettings
+                showRibbon={showRibbon}
+                onShowRibbonChange={setShowRibbon}
+                showKeyLevels={showKeyLevels}
+                onShowKeyLevelsChange={setShowKeyLevels}
+                showEma20={showEma20}
+                onShowEma20Change={setShowEma20}
+                showEma50={showEma50}
+                onShowEma50Change={setShowEma50}
+                showEma200={showEma200}
+                onShowEma200Change={setShowEma200}
+                showBollingerBands={showBollingerBands}
+                onShowBollingerBandsChange={setShowBollingerBands}
+                showVolume={showVolume}
+                onShowVolumeChange={setShowVolume}
+                showRsi={showRsi}
+                onShowRsiChange={setShowRsi}
+                showStochRsi={showStochRsi}
+                onShowStochRsiChange={setShowStochRsi}
+                showZones={showZones}
+                onShowZonesChange={setShowZones}
+                showGrid={showGrid}
+                onShowGridChange={setShowGrid}
+              />
+            }
+            showEma20={showEma20}
+            showEma50={showEma50}
+            showEma200={showEma200}
+            showBollingerBands={showBollingerBands}
+            showZones={showZones}
+            showGrid={showGrid}
+          />
+        ) : (
+          <Empty>
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <Target aria-hidden="true" />
+              </EmptyMedia>
+              <EmptyTitle>{t("dialog.not_enough_data")}</EmptyTitle>
+              <EmptyDescription>
+                {t("dialog.not_enough_data_desc")}
+              </EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+        )}
       </div>
     </>
   );

@@ -1,9 +1,54 @@
-import type { Fundamentals } from "@/types/asset";
+import type { Fundamentals, InsiderTransaction } from "@/types/asset";
 import type { YahooQuoteSummaryResult } from "@/services/api/yahoo-finance";
 
 /** Recommendation weights for the consensus score: a strong buy pulls to +1,
  *  a strong sell to -1, hold is neutral. */
 const REC_WEIGHTS = { strongBuy: 1, buy: 0.5, hold: 0, sell: -0.5, strongSell: -1 };
+
+function finiteNum(value: number | undefined): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+function classifyInsiderSide(text: string): InsiderTransaction["side"] {
+  if (/\b(purchase|buy|bought)\b/i.test(text)) return "buy";
+  if (/\b(sale|sell|sold)\b/i.test(text)) return "sell";
+  return "other";
+}
+
+function extractRecentInsiderTrades(
+  raw: YahooQuoteSummaryResult,
+): InsiderTransaction[] | undefined {
+  const rows = raw.insiderTransactions?.transactions;
+  if (!Array.isArray(rows) || rows.length === 0) return undefined;
+
+  const trades: InsiderTransaction[] = [];
+  for (const row of rows) {
+    const filerName = row.filerName?.trim();
+    const transactionText = row.transactionText?.trim();
+    if (!filerName || !transactionText) continue;
+    const side = classifyInsiderSide(transactionText);
+    if (side === "other") continue;
+
+    const startRaw = finiteNum(row.startDate?.raw);
+    const date =
+      startRaw != null
+        ? new Date(startRaw * 1000).toISOString().slice(0, 10)
+        : row.startDate?.fmt;
+
+    trades.push({
+      filerName,
+      relation: row.filerRelation?.trim() || undefined,
+      transactionText,
+      shares: finiteNum(row.shares?.raw),
+      valueUsd: finiteNum(row.value?.raw),
+      date,
+      side,
+    });
+    if (trades.length >= 3) break;
+  }
+
+  return trades.length > 0 ? trades : undefined;
+}
 
 /** Analyst consensus [-1..1] from the most recent recommendationTrend period,
  *  with the analyst count. Undefined when there are no ratings. */
@@ -39,15 +84,39 @@ export function adaptYahooFundamentals(
 ): Fundamentals | null {
   if (!raw) return null;
 
-  const trailingPE = raw.summaryDetail?.trailingPE?.raw;
-  const priceToBook = raw.defaultKeyStatistics?.priceToBook?.raw;
-  const debtToEquity = raw.financialData?.debtToEquity?.raw;
+  const trailingPE = finiteNum(raw.summaryDetail?.trailingPE?.raw);
+  const priceToBook = finiteNum(raw.defaultKeyStatistics?.priceToBook?.raw);
+  const debtToEquity = finiteNum(raw.financialData?.debtToEquity?.raw);
   const recommendationKey = raw.financialData?.recommendationKey;
   const { score: analystScore, count: analystCount } = analystConsensus(raw);
   // Yahoo gives earnings dates in epoch SECONDS; the first upcoming one matters.
-  const earningsRaw = raw.calendarEvents?.earnings?.earningsDate?.[0]?.raw;
-  const nextEarningsMs =
-    typeof earningsRaw === "number" ? earningsRaw * 1000 : undefined;
+  const earningsRaw = finiteNum(raw.calendarEvents?.earnings?.earningsDate?.[0]?.raw);
+  const nextEarningsMs = earningsRaw != null ? earningsRaw * 1000 : undefined;
+
+  const shortPercentOfFloat = finiteNum(
+    raw.defaultKeyStatistics?.shortPercentOfFloat?.raw,
+  );
+  const shortRatio = finiteNum(raw.defaultKeyStatistics?.shortRatio?.raw);
+  const heldPercentInsiders =
+    finiteNum(raw.majorHoldersBreakdown?.insidersPercentHeld?.raw) ??
+    finiteNum(raw.defaultKeyStatistics?.heldPercentInsiders?.raw);
+  const heldPercentInstitutions =
+    finiteNum(raw.majorHoldersBreakdown?.institutionsPercentHeld?.raw) ??
+    finiteNum(raw.defaultKeyStatistics?.heldPercentInstitutions?.raw);
+
+  const insiderNetShares6m = finiteNum(
+    raw.netSharePurchaseActivity?.netInfoShares?.raw,
+  );
+  const insiderNetPercent6m = finiteNum(
+    raw.netSharePurchaseActivity?.netPercentInsiderShares?.raw,
+  );
+  const insiderBuyCount6m = finiteNum(
+    raw.netSharePurchaseActivity?.buyInfoCount?.raw,
+  );
+  const insiderSellCount6m = finiteNum(
+    raw.netSharePurchaseActivity?.sellInfoCount?.raw,
+  );
+  const recentInsiderTrades = extractRecentInsiderTrades(raw);
 
   const fundamentals: Fundamentals = {
     trailingPE,
@@ -57,14 +126,28 @@ export function adaptYahooFundamentals(
     analystCount,
     recommendationKey,
     nextEarningsMs,
+    shortPercentOfFloat,
+    shortRatio,
+    heldPercentInsiders,
+    heldPercentInstitutions,
+    insiderNetShares6m,
+    insiderNetPercent6m,
+    insiderBuyCount6m,
+    insiderSellCount6m,
+    recentInsiderTrades,
   };
 
-  // Nothing usable → null so callers treat it as "no overlay".
+  // Nothing usable -> null so callers treat it as "no overlay".
   const hasAny =
     trailingPE != null ||
     priceToBook != null ||
     debtToEquity != null ||
     analystScore != null ||
-    nextEarningsMs != null;
+    nextEarningsMs != null ||
+    shortPercentOfFloat != null ||
+    heldPercentInstitutions != null ||
+    heldPercentInsiders != null ||
+    insiderNetShares6m != null ||
+    recentInsiderTrades != null;
   return hasAny ? fundamentals : null;
 }

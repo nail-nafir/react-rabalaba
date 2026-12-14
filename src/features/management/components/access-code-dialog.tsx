@@ -26,7 +26,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { useAdminUsers } from "@/features/management/hooks/use-admin-users";
+import { useAdminAccessCodes } from "@/features/management/hooks/use-admin-users";
 import { Field } from "@/components/ui/field";
 import { ActionButtonContent } from "@/components/shared/action-button-content";
 import { toast } from "sonner";
@@ -47,11 +47,13 @@ export function AccessCodeDialog({ trigger }: AccessCodeDialogProps) {
       }}
     >
       <DialogTrigger asChild>{trigger}</DialogTrigger>
-      <AccessCodeDialogContent
-        onClose={() => setOpen(false)}
-        isSaving={isSaving}
-        setIsSaving={setIsSaving}
-      />
+      {open && (
+        <AccessCodeDialogContent
+          onClose={() => setOpen(false)}
+          isSaving={isSaving}
+          setIsSaving={setIsSaving}
+        />
+      )}
     </Dialog>
   );
 }
@@ -66,7 +68,7 @@ function AccessCodeDialogContent({
   setIsSaving: (pending: boolean) => void;
 }) {
   const { t } = useTranslation();
-  const { accessCodes, addAccessCode } = useAdminUsers();
+  const { accessCodes, addAccessCode } = useAdminAccessCodes();
   const trackedSet = useMemo(
     () =>
       new Set(accessCodes.map((accessCode) => accessCode.code.toLowerCase())),

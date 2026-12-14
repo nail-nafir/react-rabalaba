@@ -471,14 +471,14 @@ interface JournalSettingsDialogProps {
 /** Settings Dialog container styled same as AddSignalAssetDialog/AddJournalAssetDialog */
 export function JournalSettingsDialog({ trigger }: JournalSettingsDialogProps) {
   const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
   const {
     settings,
     isLoading,
     refetch,
     update,
     startNewPeriod,
-  } = useJournalSettings();
-  const [open, setOpen] = useState(false);
+  } = useJournalSettings(open);
   const [isSaving, setIsSaving] = useState(false);
 
   return (

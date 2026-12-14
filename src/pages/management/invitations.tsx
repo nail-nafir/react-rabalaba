@@ -44,7 +44,7 @@ export default function AdminInvitationsPage() {
                 className="font-bold transition-all text-xs cursor-pointer items-center gap-1.5 tracking-tight shrink-0"
               >
                 <Plus className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">{t("admin.invitations.add_btn")}</span>
+                <span className="sr-only sm:not-sr-only">{t("admin.invitations.add_btn")}</span>
               </Button>
             }
           />

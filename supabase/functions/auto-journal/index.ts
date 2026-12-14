@@ -470,6 +470,15 @@ Deno.serve(async (req: Request) => {
       return {
         ...state,
         active_signal: active?.signal ?? null,
+        active_trend: active
+          ? (active.trend_at_entry ?? state.active_trend ?? null)
+          : null,
+        active_strength: active
+          ? active.strength_at_entry != null
+            ? Math.round(active.strength_at_entry)
+            : (state.active_strength ?? null)
+          : null,
+        active_tier: active ? (active.grade ?? state.active_tier ?? null) : null,
         blocked_signal:
           active && state.blocked_signal === active.signal
             ? previous?.blocked_signal ?? null

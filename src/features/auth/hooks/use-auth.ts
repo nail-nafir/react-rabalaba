@@ -6,11 +6,30 @@
  * lives server-side in `profiles` (see [[use-premium-access]]), so it can't be
  * forged from the client the way the old localStorage grant could.
  */
+import type { QueryFilters } from "@tanstack/react-query";
 import { supabase } from "@/services/supabase/client";
 import { queryClient } from "@/app/config/query-client";
 import { store } from "@/store";
 import { authActions } from "@/store/slices/auth-slice";
 import { useAppSelector } from "@/store/hooks";
+
+const privateKeys = new Set([
+  "profile",
+  "journal-trades",
+  "screener-universe",
+  "journal-assets",
+  "admin-users",
+  "admin-access-codes",
+  "admin-invitations",
+  "admin-testimonials",
+  "journal-settings",
+  "disclaimer-agree-count",
+]);
+
+const privateQueries: QueryFilters = {
+  predicate: ({ queryKey }) =>
+    typeof queryKey[0] === "string" && privateKeys.has(queryKey[0]),
+};
 
 // Hydrate once on first import, then stay in sync with every auth change
 // (login, logout, token refresh, multi-tab). Module-level so it runs exactly
@@ -25,22 +44,16 @@ function initAuth() {
     store.dispatch(authActions.setReady(true));
   });
   supabase.auth.onAuthStateChange((event, session) => {
-    // Entitlement and journal rows are identity-bound. Purge them on an auth
-    // boundary so a same-user re-login (or account switch) cannot briefly read
-    // profile/journal data cached under the preceding session.
-    const previousSession = store.getState().auth.session;
-    const crossedAuthBoundary =
-      event === "SIGNED_OUT" ||
-      event === "USER_UPDATED" ||
-      (event === "SIGNED_IN" &&
-        previousSession?.access_token !== session?.access_token);
-    if (crossedAuthBoundary) {
-      queryClient.removeQueries({ queryKey: ["profile"] });
-      queryClient.removeQueries({ queryKey: ["journal-trades"] });
-      queryClient.removeQueries({ queryKey: ["screener-universe"] });
-      queryClient.removeQueries({ queryKey: ["journal-assets"] });
-      queryClient.removeQueries({ queryKey: ["admin-users"] });
-      queryClient.removeQueries({ queryKey: ["admin-access-codes"] });
+    const previous = store.getState().auth.session;
+    const signedIn = event === "SIGNED_IN" && previous?.access_token !== session?.access_token;
+    if (event === "SIGNED_OUT" || event === "USER_UPDATED" || signedIn) {
+      // Verifying the current admin's password also emits SIGNED_IN. Refresh
+      // permissions in place so the successful confirmation survives.
+      if (signedIn && previous && session?.user.id === previous.user.id) {
+        void queryClient.invalidateQueries(privateQueries);
+      } else {
+        queryClient.removeQueries(privateQueries);
+      }
     }
     store.dispatch(authActions.setSession(session));
   });

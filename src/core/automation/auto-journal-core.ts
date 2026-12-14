@@ -222,6 +222,12 @@ export function runAutoJournal(
       symbol: row.symbol,
       timeframe: row.timeframe,
       active_signal: row.signal,
+      active_trend: row.trend_at_entry ?? state?.active_trend ?? null,
+      active_strength:
+        row.strength_at_entry != null
+          ? Math.round(row.strength_at_entry)
+          : (state?.active_strength ?? null),
+      active_tier: row.grade ?? state?.active_tier ?? null,
       blocked_signal: state?.blocked_signal ?? null,
       last_raw_signal: state?.last_raw_signal ?? row.signal,
       decision_candle_open_at:
@@ -459,7 +465,14 @@ export function runAutoJournal(
     if (!trade) continue;
     inserts.push(followedTradeToInsert(trade));
     openKeys.add(key);
-    stateByKey.set(key, activateSignalEpisode(state!, trade.signal));
+    stateByKey.set(
+      key,
+      activateSignalEpisode(state!, trade.signal, {
+        trend: trade.trendAtEntry ?? null,
+        strength: trade.strengthAtEntry,
+        tier: trade.grade ?? null,
+      }),
+    );
   }
 
   return {

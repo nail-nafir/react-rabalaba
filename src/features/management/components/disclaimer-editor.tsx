@@ -35,6 +35,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { supabase } from "@/services/supabase/client";
+import { useAuth } from "@/features/auth/hooks/use-auth";
 import { useDisclaimer } from "@/features/auth/hooks/use-disclaimer";
 import type { DisclaimerRow } from "@/services/supabase/database.types";
 import { ActionButtonContent } from "@/components/shared/action-button-content";
@@ -75,8 +76,9 @@ function EditorForm({ clauses, currentVersion, update }: EditorFormProps) {
   const [isPublishing, setIsPublishing] = useState(false);
 
   // How many users accepted the live version (compliance readout).
+  const { user } = useAuth();
   const { data: agreedCount } = useQuery({
-    queryKey: ["disclaimer-agree-count", currentVersion],
+    queryKey: ["disclaimer-agree-count", user?.id, currentVersion],
     enabled: currentVersion > 0,
     queryFn: async () => {
       const { count, error } = await supabase
@@ -84,7 +86,7 @@ function EditorForm({ clauses, currentVersion, update }: EditorFormProps) {
         .select("*", { count: "exact", head: true })
         .eq("version", currentVersion);
       if (error) throw error;
-      return count ?? 0;
+      return count;
     },
   });
 
@@ -215,7 +217,7 @@ function EditorForm({ clauses, currentVersion, update }: EditorFormProps) {
           variant="outline"
           className="font-bold tracking-wider uppercase text-[10px] rounded-md bg-muted-foreground/15 border-muted-foreground/30 text-muted-foreground"
         >
-          {agreedCount ?? 0} {t("admin.disclaimer.accepted")}
+          {agreedCount ?? "—"} {t("admin.disclaimer.accepted")}
         </Badge>
       </div>
 

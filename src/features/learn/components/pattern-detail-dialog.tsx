@@ -25,7 +25,7 @@ import {
 export interface PatternDetailDialogProps {
   pattern: CandlestickPattern | ChartPattern;
   trigger: ReactElement;
-  /** Driven by `/learn?tab=patterns&pattern=<id>` (see `useDialogParam`). */
+  /** Driven by `/learn/patterns?pattern=<id>` (see `useDialogParam`). */
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }

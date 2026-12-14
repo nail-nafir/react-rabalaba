@@ -49,6 +49,7 @@ export interface FollowedTrade {
   decisionCandleOpenAt?: number;
   decisionCandleClosedAt?: number;
   regime?: MarketRegime;
+  trendAtEntry?: TrendDirection;
   higherTimeframeTrend?: TrendDirection;
   directionScore?: number;
   followedAt: number;
@@ -751,6 +752,7 @@ export function buildFollowedTrade(
     decisionCandleOpenAt: asset.decisionCandleOpenAt,
     decisionCandleClosedAt: asset.decisionCandleClosedAt,
     regime: outlook.regime,
+    trendAtEntry: outlook.trend,
     higherTimeframeTrend: outlook.higherTimeframeReady
       ? outlook.higherTimeframeTrend
       : undefined,

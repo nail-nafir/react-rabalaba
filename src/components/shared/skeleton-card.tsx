@@ -17,6 +17,9 @@ export function SkeletonCalendarItem() {
     </Card>
   );
 }
+/** Loading row for the market screener table (asset-signal-table).
+ *  Mirrors its 9 columns: symbol (+type), price, change, volume, trend,
+ *  signal, strength (+tier), success rate, and sparkline. */
 export function SkeletonAssetSignalRow() {
   return (
     <>
@@ -27,45 +30,54 @@ export function SkeletonAssetSignalRow() {
         </div>
       </TableCell>
       <TableCell>
-        <Skeleton className="h-4 w-14" />
+        <div className="flex justify-end">
+          <Skeleton className="h-4 w-16" />
+        </div>
+      </TableCell>
+      <TableCell>
+        <div className="flex justify-end">
+          <Skeleton className="h-4 w-14" />
+        </div>
+      </TableCell>
+      <TableCell>
+        <div className="flex justify-end">
+          <Skeleton className="h-4 w-14" />
+        </div>
       </TableCell>
       <TableCell>
         <Skeleton className="h-4 w-20" />
       </TableCell>
       <TableCell>
-        <Skeleton className="h-4 w-16" />
+        <Skeleton className="h-5 w-18 rounded-md" />
       </TableCell>
       <TableCell>
-        <Skeleton className="h-4 w-16" />
-      </TableCell>
-      <TableCell>
-        <Skeleton className="h-5 w-20 rounded-md" />
-      </TableCell>
-      <TableCell>
-        <Skeleton className="h-2 w-16 rounded-full" />
-      </TableCell>
-      <TableCell>
-        <Skeleton className="h-5 w-8 rounded-md" />
+        <div className="flex items-center gap-1.5">
+          <Skeleton className="h-2 w-12 xl:w-14 rounded-full" />
+          <Skeleton className="h-4 w-8" />
+          <Skeleton className="h-5 w-5 rounded-md" />
+        </div>
       </TableCell>
       <TableCell>
         <div className="flex items-center gap-2">
-          <Skeleton className="h-2 w-16 rounded-full" />
+          <Skeleton className="h-2 w-12 xl:w-14 rounded-full" />
           <div className="flex flex-col gap-1">
             <Skeleton className="h-4 w-10" />
-            <Skeleton className="h-3 w-16" />
+            <Skeleton className="h-3 w-12" />
           </div>
         </div>
       </TableCell>
       <TableCell>
-        <Skeleton className="h-5 w-16 rounded-md" />
-      </TableCell>
-      <TableCell>
-        <Skeleton className="h-8 w-16" />
+        <div className="flex justify-end">
+          <Skeleton className="h-8 w-15" />
+        </div>
       </TableCell>
     </>
   );
 }
 
+/** Loading row for the follow-trade journal table (follow-history-table).
+ *  Mirrors its 8 columns: date, symbol (+type), price (entry/close),
+ *  signal, strength (+grade), success rate, P/L (+TP/SL progress), and status. */
 export function SkeletonFollowHistoryRow() {
   return (
     <>
@@ -77,36 +89,43 @@ export function SkeletonFollowHistoryRow() {
       </TableCell>
       <TableCell>
         <div className="space-y-1.5">
-          <Skeleton className="h-4 w-16" />
-          <Skeleton className="h-3 w-28" />
+          <Skeleton className="h-4 w-20" />
+          <Skeleton className="h-3 w-32" />
         </div>
       </TableCell>
       <TableCell>
-        <Skeleton className="h-4 w-12" />
-      </TableCell>
-      <TableCell>
-        <div className="space-y-1.5">
+        <div className="flex flex-col items-end gap-1.5">
           <Skeleton className="h-4 w-16" />
           <Skeleton className="h-4 w-16" />
         </div>
       </TableCell>
       <TableCell>
-        <Skeleton className="h-4 w-16" />
+        <Skeleton className="h-5 w-18 rounded-md" />
       </TableCell>
       <TableCell>
-        <Skeleton className="h-5 w-8 rounded-md" />
+        <div className="flex items-center gap-1.5">
+          <Skeleton className="h-2 w-12 xl:w-14 rounded-full" />
+          <Skeleton className="h-4 w-8" />
+          <Skeleton className="h-5 w-5 rounded-md" />
+        </div>
       </TableCell>
       <TableCell>
-        <Skeleton className="h-5 w-16 rounded-md" />
+        <div className="flex items-center gap-2">
+          <Skeleton className="h-2 w-12 xl:w-14 rounded-full" />
+          <div className="flex flex-col gap-1">
+            <Skeleton className="h-4 w-10" />
+            <Skeleton className="h-3 w-12" />
+          </div>
+        </div>
       </TableCell>
       <TableCell>
-        <div className="space-y-1.5">
+        <div className="flex flex-col items-end gap-1.5">
           <Skeleton className="h-4 w-20" />
           <Skeleton className="h-3 w-16" />
         </div>
       </TableCell>
       <TableCell>
-        <Skeleton className="h-5 w-12 rounded-md" />
+        <Skeleton className="h-5 w-14 rounded-md" />
       </TableCell>
     </>
   );

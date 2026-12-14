@@ -66,16 +66,26 @@ export interface RelativeStrength {
   benchmark?: string;
 }
 
+export interface InsiderTransaction {
+  filerName: string;
+  relation?: string;
+  transactionText: string;
+  shares?: number;
+  valueUsd?: number;
+  date?: string;
+  side: "buy" | "sell" | "other";
+}
+
 /** Fundamentals + analyst overlay for stocks (us-stock & id-stock), from Yahoo
  *  quoteSummary (v10). Slow-moving, fetched per-asset and cached for hours; all
- *  fields optional because the endpoint is gated on some Yahoo edges. Used for
- *  conservative warnings + a bounded analyst nudge — never flips a signal. */
+ *  fields optional because the endpoint is gated on some Yahoo edges. Display-only
+ *  context: never flips a signal. */
 export interface Fundamentals {
   /** Trailing price/earnings. */
   trailingPE?: number;
   /** Price/book. */
   priceToBook?: number;
-  /** Debt/equity as Yahoo reports it (a percentage, e.g. 47.6 = 0.476×). */
+  /** Debt/equity as Yahoo reports it (a percentage, e.g. 47.6 = 0.476x). */
   debtToEquity?: number;
   /** Analyst consensus score [-1..1]: + bullish, from the latest
    *  recommendationTrend period (strongBuy..strongSell weighted). */
@@ -84,9 +94,26 @@ export interface Fundamentals {
   analystCount?: number;
   /** Yahoo's recommendationKey, e.g. "buy", "hold". */
   recommendationKey?: string;
-  /** Next earnings date (epoch ms), when known — drives the pre-earnings
-   *  blackout. */
+  /** Next earnings date (epoch ms), when known. */
   nextEarningsMs?: number;
+  /** Short interest as a fraction of tradeable float (0..1, e.g. 0.08 = 8%). */
+  shortPercentOfFloat?: number;
+  /** Days to cover short interest based on average daily volume. */
+  shortRatio?: number;
+  /** Fraction of shares held by insiders (0..1). */
+  heldPercentInsiders?: number;
+  /** Fraction of shares held by institutions (0..1). */
+  heldPercentInstitutions?: number;
+  /** Net insider shares bought (+) or sold (-) over the trailing ~6 months. */
+  insiderNetShares6m?: number;
+  /** Net insider share change as a fraction of insider holdings (-1..1+). */
+  insiderNetPercent6m?: number;
+  /** Number of insider purchase transactions in the trailing ~6 months. */
+  insiderBuyCount6m?: number;
+  /** Number of insider sale transactions in the trailing ~6 months. */
+  insiderSellCount6m?: number;
+  /** Up to 3 most recent open-market insider transactions. */
+  recentInsiderTrades?: InsiderTransaction[];
 }
 
 export interface UnifiedAsset {

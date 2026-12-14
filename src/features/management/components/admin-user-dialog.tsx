@@ -23,6 +23,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { maskCode } from "../model/admin-utils";
 import { useAdminUsers } from "@/features/management/hooks/use-admin-users";
 import { Field } from "@/components/ui/field";
 import type { AdminUserRow } from "@/services/supabase/database.types";
@@ -49,12 +50,14 @@ export function AdminUserDialog({ trigger, user }: AdminUserDialogProps) {
       }}
     >
       <DialogTrigger asChild>{trigger}</DialogTrigger>
-      <AdminUserDialogContent
-        user={user}
-        onClose={() => setOpen(false)}
-        isSaving={isSaving}
-        setIsSaving={setIsSaving}
-      />
+      {open && (
+        <AdminUserDialogContent
+          user={user}
+          onClose={() => setOpen(false)}
+          isSaving={isSaving}
+          setIsSaving={setIsSaving}
+        />
+      )}
     </Dialog>
   );
 }
@@ -505,7 +508,7 @@ function AdminUserDialogContent({
                       {t("table.access_code")}
                     </span>
                     <span className="text-foreground">
-                      {user.access_code ? user.access_code : "—"}
+                      {user.access_code ? maskCode(user.access_code) : "—"}
                     </span>
                   </div>
                   <div>

@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect } from "react";
 import { useTranslation } from "react-i18next";
-import { useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { PageHelp } from "@/components/shared/page-help";
 import { FilterGroup } from "@/components/shared/filter-group";
 import { Separator } from "@/components/ui/separator";
@@ -11,6 +11,11 @@ import { LearnSimulatorDialog } from "./learn-simulator-dialog";
 import { PatternCard } from "./pattern-card";
 import { StrategySection } from "./strategy-section";
 import { InteractiveQuiz } from "./interactive-quiz";
+import {
+  getLearnTabPath,
+  resolveLearnRoute,
+  type LearnTab,
+} from "../model/learn-routing";
 import { Search, X } from "lucide-react";
 import { useAppDispatch } from "@/store/hooks";
 import { uiActions } from "@/store/slices/ui-slice";
@@ -22,7 +27,7 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 
-export type LearnTab = "patterns" | "strategies" | "quiz";
+export type { LearnTab };
 type PatternCategory = "all" | "candlestick" | "chart";
 type BiasFilter = "all" | "bullish" | "bearish" | "bilateral";
 
@@ -30,18 +35,22 @@ export const LearnContent: React.FC = () => {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
 
-  // /learn?tab=…; a bare ?strategy=<id> link still lands on its tab.
-  const [params, setParams] = useSearchParams();
-  const tabParam = params.get("tab");
-  const activeTab: LearnTab =
-    tabParam === "strategies" || tabParam === "quiz"
-      ? tabParam
-      : tabParam === null && params.has("strategy")
-        ? "strategies"
-        : "patterns";
+  const location = useLocation();
+  const navigate = useNavigate();
+  const { activeTab, redirectTo } = useMemo(
+    () => resolveLearnRoute(location.pathname, location.search),
+    [location.pathname, location.search],
+  );
+
+  useEffect(() => {
+    if (redirectTo) {
+      navigate(redirectTo, { replace: true });
+    }
+  }, [navigate, redirectTo]);
+
   // A new tab drops any open pattern/strategy dialog from the URL.
   const setActiveTab = (tab: LearnTab) =>
-    setParams({ tab }, { preventScrollReset: true });
+    navigate(getLearnTabPath(tab), { preventScrollReset: true });
   const [patternCategory, setPatternCategory] =
     useState<PatternCategory>("all");
   const [biasFilter, setBiasFilter] = useState<BiasFilter>("all");

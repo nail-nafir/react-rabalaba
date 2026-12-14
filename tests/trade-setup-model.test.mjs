@@ -253,6 +253,69 @@ test("defaultFrame: same span everywhere; long closed trades open at the close",
   assert.deepEqual(defaultFrame(400, 120, { entryIdx: 100, closeIdx: 399 }), { start: 280, span: 120 }, "clamped to the data end");
 });
 
+test("resolveNextViewport: normalizes pan/zoom back to Auto (null) when returning to default", async () => {
+  const { resolveNextViewport } = await loadModule(SRC);
+  const base = {
+    len: 360,
+    minSpan: 12,
+    maxVisible: 360,
+    defaultViewport: { start: 220, span: 140 },
+  };
+
+  // Panning left leaves Auto mode.
+  assert.deepEqual(
+    resolveNextViewport({ ...base, start: 190, span: 140, wasAuto: true, source: "pan" }),
+    { start: 190, span: 140, presetId: undefined },
+  );
+
+  // Panning back right to the latest default edge restores Auto (null).
+  assert.equal(
+    resolveNextViewport({ ...base, start: 220, span: 140, wasAuto: false, source: "pan" }),
+    null,
+  );
+  assert.equal(
+    resolveNextViewport({ ...base, start: 260, span: 140, wasAuto: false, source: "pan" }),
+    null,
+  );
+
+  // Swiping right while already at the latest default edge keeps Auto active (null).
+  assert.equal(
+    resolveNextViewport({ ...base, start: 225, span: 140, wasAuto: true, source: "pan" }),
+    null,
+  );
+
+  // Zooming back from a custom view snaps to Auto within +-1 bar rounding tolerance.
+  assert.equal(
+    resolveNextViewport({ ...base, start: 219, span: 141, wasAuto: false, source: "zoom" }),
+    null,
+  );
+
+  // First 1-bar zoom away from Auto does not get swallowed by tolerance.
+  assert.deepEqual(
+    resolveNextViewport({ ...base, start: 221, span: 139, wasAuto: true, source: "zoom" }),
+    { start: 221, span: 139, presetId: undefined },
+  );
+
+  // Explicit range preset keeps its selection even if clamped range equals default.
+  assert.deepEqual(
+    resolveNextViewport({
+      ...base,
+      start: 220,
+      span: 140,
+      presetId: "all",
+      wasAuto: true,
+      source: "preset",
+    }),
+    { start: 220, span: 140, presetId: "all" },
+  );
+
+  // Empty series stays Auto (null).
+  assert.equal(
+    resolveNextViewport({ ...base, len: 0, start: 0, span: 10, wasAuto: false, source: "pan" }),
+    null,
+  );
+});
+
 test("priceTicks: endpoints, length and ascending order", async () => {
   const { priceTicks } = await loadModule(SRC);
   const t = priceTicks(10, 20, 5);

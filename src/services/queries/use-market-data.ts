@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import {
   useQueries,
   useQuery,
@@ -25,6 +26,20 @@ function combineMarketData(results: UseQueryResult<UnifiedAsset | null>[]) {
   };
 }
 
+export function marketDataQuery(symbol: string) {
+  const { range, interval } = DEFAULT_TIMEFRAME;
+  return {
+    queryKey: ["asset-data", symbol, range, interval],
+    queryFn: async (): Promise<UnifiedAsset | null> => {
+      const result = await fetchYahooChart(symbol, range, interval);
+      return adaptYahooChart(result);
+    },
+    staleTime: 1_800_000,
+    refetchInterval: 1_800_000,
+    retry: 3,
+  };
+}
+
 /**
  * Fetch market data for a batch of symbols.
  * Uses useQueries to cache each symbol individually, enabling synchronization
@@ -32,21 +47,36 @@ function combineMarketData(results: UseQueryResult<UnifiedAsset | null>[]) {
  * request the same asset at different times.
  */
 export function useMarketData(symbols: string[]) {
-  const { range, interval } = DEFAULT_TIMEFRAME;
-
   return useQueries({
-    queries: symbols.map((symbol) => ({
-      queryKey: ["asset-data", symbol, range, interval],
-      queryFn: async (): Promise<UnifiedAsset | null> => {
-        const result = await fetchYahooChart(symbol, range, interval);
-        return adaptYahooChart(result);
-      },
-      staleTime: 1_800_000,
-      refetchInterval: 1_800_000,
-      retry: 3,
-    })),
+    queries: symbols.map(marketDataQuery),
     combine: combineMarketData,
   });
+}
+
+// Admin waits for the whole list, but prices never affect its filters or sort.
+export function combineMarketStatus(results: UseQueryResult<UnifiedAsset | null>[]) {
+  return {
+    isLoading: results.some((r) => r.isLoading),
+    isFetching: results.some((r) => r.isFetching),
+  };
+}
+
+const statusProps: (keyof UseQueryResult)[] = ["isLoading", "isFetching"];
+
+export function useMarketDataStatus(symbols: string[]) {
+  const queries = useMemo(
+    () => symbols.map((symbol) => ({
+      ...marketDataQuery(symbol),
+      notifyOnChangeProps: statusProps,
+    })),
+    [symbols],
+  );
+  return useQueries({ queries, combine: combineMarketStatus });
+}
+
+/** Visible cells follow the same cache without fetching again on pagination. */
+export function useCachedMarketAsset(symbol: string) {
+  return useQuery({ ...marketDataQuery(symbol), enabled: false }).data;
 }
 
 /** Hook for searching assets by keyword. */

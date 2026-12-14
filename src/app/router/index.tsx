@@ -70,6 +70,18 @@ export const router = createBrowserRouter([
         element: lazyRoute(<LearnPage />),
       },
       {
+        path: "/learn/patterns",
+        element: lazyRoute(<LearnPage />),
+      },
+      {
+        path: "/learn/strategies",
+        element: lazyRoute(<LearnPage />),
+      },
+      {
+        path: "/learn/quiz",
+        element: lazyRoute(<LearnPage />),
+      },
+      {
         path: "/subscription",
         element: lazyRoute(<SubscriptionPage />),
       },

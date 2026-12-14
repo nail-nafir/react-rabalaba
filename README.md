@@ -1,93 +1,39 @@
 # RabaLaba
 
-> 🇮🇩 Terminal riset trading multi-aset (crypto / saham US / saham ID / komoditas / forex) dengan sinyal swing 1-jam, rencana trading (TP/SL), dan jurnal otomatis berbasis cron. **Bukan** sistem eksekusi — alat bantu keputusan.
-> 🇺🇸 Multi-asset trading-research terminal (crypto / US stocks / ID stocks / commodity / forex) with 1-hour swing signals, trade plans (TP/SL), plus cron-based auto journal. **Not** an execution system — a decision-support tool.
+[English](#english) · [Panduan AI](AGENTS.md)
 
-**Live:** `rabalaba.pages.dev` · **Stack:** React 19 + Vite 8 + Supabase + Cloudflare Pages · **Test:** 45 file / 422 case · **DB:** 38 migrasi, 16 tabel, 28 RPC
+## Bahasa Indonesia
 
----
+RabaLaba adalah terminal web untuk menelusuri pasar, mempelajari sinyal teknis, dan memeriksa hasil simulasi jurnal. Pengguna bisa membandingkan kripto, saham Indonesia dan AS, komoditas, serta valas. Jurnal mencatat simulasi internal. Aplikasi ini tidak mengirim order ke broker.
 
-## 🚀 Mulai Cepat / Quick Start
+### Menjalankan aplikasi
 
-Bagian Indonesia dulu, lalu mirror English dengan panjang setara. Langkah sat-set dari install sampai dev server tetap rapi.
+Gunakan Node.js dan npm. Pemeriksaan lokal memakai Node 24. Dari folder utama, jalankan `npm ci`, lalu buat `.env` dari [.env.example](.env.example) bila belum ada. Isi `VITE_SUPABASE_URL` dan `VITE_SUPABASE_PUBLISHABLE_KEY` untuk proyek pengembangan. [Klien browser](src/services/supabase/client.ts) berhenti bila salah satunya kosong.
 
-```bash
-npm install
-cp .env.example .env   # isi VITE_SUPABASE_URL + VITE_SUPABASE_PUBLISHABLE_KEY
-npm run dev            # http://localhost:5173
-```
-
-Test dan build:
-
-```bash
-npm test               # 45 file / 422 case (node --test)
-npm run build          # tsc -b + vite build → dist/
-npm run lint           # eslint
-```
-
----
-
-## 📦 Scripts
-
-| Script | Fungsi / Purpose |
+| Perintah | Kegunaan |
 |---|---|
-| `npm run dev` | Vite dev server |
-| `npm run wrangler` | Pages dev (port 8788) + Vite |
-| `npm run build` | `tsc -b && vite build` → `dist/` |
-| `npm run lint` | eslint |
-| `npm test` | `node --test tests/*.test.mjs` (45 file / 422 case) |
-| `npm run build:edge` | `scripts/build-edge.mjs`: `src/core/edge-engine.ts` → 3 `_engine.mjs` (cron), plus `ENGINE_REVISION` |
-| `npm run deploy:auto-journal` | build:edge + deploy `auto-journal` |
-| `npm run deploy:daily-summary` | build:edge + deploy `daily-summary` |
-| `npm run deploy:asset-discovery` | build:edge + deploy `asset-discovery` |
-| `npm run gate:compare` | [audit Jurnal dan eksperimen entry/flow v7](docs/03-testing/03-engine-research.md); produksi tetap nonaktif untuk opsi riset |
+| `npm run dev` | Menjalankan Vite dan enam pola rute data lokal. Permintaan bisa mencapai layanan eksternal. |
+| `npm run wrangler` | Menjalankan Pages di port 8888. Asisten riset memerlukan autentikasi dan binding Workers AI. |
+| `npm test` · `npm run lint` · `npm run build` | Menjalankan tes Node, ESLint dan kompilasi TypeScript beserta build Vite ke `dist/`. |
+| `npm run preview` | Meninjau hasil build web secara lokal. |
+| `npm run build:edge` | Membangun modul bersama untuk tiga fungsi Supabase tanpa menerbitkannya. |
 
-> Deploy lengkap: [`docs/02-technical-specs/07-deployment.md`](docs/02-technical-specs/07-deployment.md).
+Mulai di `/terminal/market`. Harga terbaru bisa berubah saat sinyal tetap sama karena mesin memakai lilin yang sudah selesai dan jurnal menyimpan rencana aktif. Lihat [peta kode](AGENTS.md#peta-kode), [panduan kontribusi](CONTRIBUTING.md), [panduan Supabase](supabase/README.md) dan [riwayat rilis](CHANGELOG.md).
 
----
+## English
 
-## 🧱 Arsitektur Singkat / Architecture at a Glance
+RabaLaba is a web terminal for exploring markets, studying technical signals and inspecting a simulated trade journal. It covers crypto, Indonesian and US equities, commodities and FX. The journal records an internal simulation. The app does not send orders to a broker.
 
-Kode berjalan di **4 runtime**:
+### Local setup
 
-- 🌐 **Browser** — React SPA (UI, screener, engine live)
-- 🦾 **Supabase Edge Function** (Deno) — 3 cron: `auto-journal` 30m, `daily-summary` hourly, `asset-discovery` daily
-- 🗄️ **Supabase Postgres** — DB + RLS + pg_cron + Auth (16 tabel, 28 RPC, 38 migrasi)
-- ☁️ **Cloudflare Pages** — host SPA + proxy Yahoo (CoinGecko/Binance direct dari browser)
+Use Node.js and npm. Local verification used Node 24. Run `npm ci` at the project root, then create `.env` from [.env.example](.env.example) if it does not exist. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` for a development project. The [browser client](src/services/supabase/client.ts) stops if either is missing.
 
-Engine sinyal **single-source** di `src/core` — dipakai browser dan di-bundle ke cron via `edge-engine.ts`.
-
-> Detail: [`docs/02-technical-specs/00-architecture.md`](docs/02-technical-specs/00-architecture.md).
-
----
-
-## 📚 Dokumentasi / Documentation
-
-Seluruh dokumentasi berada di [`docs/`](docs/README.md), terverifikasi 2026-09-16:
-
-| Folder | Isi / Content |
+| Command | Purpose |
 |---|---|
-| [`docs/01-functional-specs/`](docs/01-functional-specs/00-overview.md) | **Spesifikasi fungsional** — perilaku produk dari sudut fitur |
-| [`docs/02-technical-specs/`](docs/02-technical-specs/00-architecture.md) | **Spesifikasi teknis** — arsitektur, schema, engine internals |
-| [`docs/03-testing/`](docs/03-testing/00-overview.md) | Framework test, inventory 45 file / 422 case, gap analysis |
-| [`docs/04-operations/`](docs/04-operations/00-runbook.md) | Runbook produksi dan security |
-| [`docs/05-explainers/`](docs/05-explainers/00-trading-methodology.md) | Metodologi trading, ELI5, SDD |
-| [`supabase/README.md`](supabase/README.md) | Setup dan rebuild DB dari nol |
+| `npm run dev` | Start Vite and six local data route patterns. Requests can reach external services. |
+| `npm run wrangler` | Start Pages on port 8888. Research Copilot requires authentication and a Workers AI binding. |
+| `npm test` · `npm run lint` · `npm run build` | Run Node tests, ESLint and TypeScript compilation with the Vite build in `dist/`. |
+| `npm run preview` | Preview the web build locally. |
+| `npm run build:edge` | Build shared modules for three Supabase functions without deploying. |
 
-Mulai cepat: [`docs/01-functional-specs/00-overview.md`](docs/01-functional-specs/00-overview.md) → [`docs/02-technical-specs/00-architecture.md`](docs/02-technical-specs/00-architecture.md).
-
----
-
-## 🤝 Kontribusi / Contributing
-
-Lihat [`CONTRIBUTING.md`](CONTRIBUTING.md) — convention code, branching, env setup, PR flow.
-
-## 📝 Changelog
-
-Lihat [`CHANGELOG.md`](CHANGELOG.md).
-
----
-
-## ⚠️ Disclaimer
-
-RabaLaba **bukan** broker, bot eksekusi, penasihat keuangan, atau jaminan profit. Sinyal = alignment teknikal, bukan janji. Data memakai delay (Yahoo). Disclaimer resmi tersimpan di DB (`disclaimer` table, bilingual + versioned) dan tampil di app.
+Start at `/terminal/market`. The latest quote can change while the signal stays the same because the engine uses closed candles and the journal stores the active plan. See the [code map](AGENTS.md#peta-kode), [contribution guide](CONTRIBUTING.md), [Supabase guide](supabase/README.md) and [release notes](CHANGELOG.md).

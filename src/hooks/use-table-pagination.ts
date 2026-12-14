@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { PaginationState, Updater } from "@tanstack/react-table";
 
 /** Keep the page on refresh; reset on user filters and clamp shrinking results. */
-export function useTablePagination(rowCount: number, resetKey: string) {
+export function useTablePagination(rowCount: number, resetKey = "") {
   const [state, setState] = useState({
     resetKey,
     pagination: { pageIndex: 0, pageSize: 10 },

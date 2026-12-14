@@ -1,6 +1,8 @@
+import { MAX_TESTIMONIAL_SLOTS } from "@/features/testimonials/constants";
 import { useCallback, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
+import { useAuth } from "@/features/auth/hooks/use-auth";
 import { usePremiumAccess } from "@/features/auth/hooks/use-premium-access";
 import { supabase } from "@/services/supabase/client";
 import type {
@@ -27,11 +29,12 @@ type FeatureInput = {
 };
 
 export function useAdminTestimonials() {
+  const { user } = useAuth();
   const { isAdmin } = usePremiumAccess();
   const queryClient = useQueryClient();
 
   const query = useQuery({
-    queryKey: ADMIN_TESTIMONIALS_KEY,
+    queryKey: [...ADMIN_TESTIMONIALS_KEY, user?.id],
     enabled: isAdmin,
     staleTime: 30_000,
     queryFn: async () => {
@@ -163,18 +166,18 @@ export function useAdminTestimonials() {
       const saved = localStorage.getItem("admin_testimonial_max_slots");
       if (saved) {
         const parsed = parseInt(saved, 10);
-        if (parsed >= 1 && parsed <= 12) return parsed;
+        if (parsed >= 1 && parsed <= MAX_TESTIMONIAL_SLOTS) return parsed;
       }
     }
-    return 6;
+    return MAX_TESTIMONIAL_SLOTS;
   });
 
   const updateMaxSlots = useCallback(async (count: number) => {
-    const clamped = Math.max(1, Math.min(12, count));
-    setMaxSlotsState(clamped);
+    const clamped = Math.max(1, Math.min(MAX_TESTIMONIAL_SLOTS, count));
     if (typeof window !== "undefined") {
       localStorage.setItem("admin_testimonial_max_slots", String(clamped));
     }
+    setMaxSlotsState(clamped);
   }, []);
 
   return {
@@ -194,3 +197,5 @@ export function useAdminTestimonials() {
     deleteSubmission,
   };
 }
+
+export type AdminTestimonials = ReturnType<typeof useAdminTestimonials>;

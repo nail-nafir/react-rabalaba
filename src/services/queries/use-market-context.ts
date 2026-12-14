@@ -24,14 +24,16 @@ const MARKET_CONTEXT_CACHE_MS = 1_800_000;
  * query because realized volatility cannot be calculated from the default 1h
  * feed.
  */
-export function useMarketContexts(): {
+export function useMarketContexts(enabled = true): {
   data: MarketContextByAssetClass;
   isLoading: boolean;
   isFetching: boolean;
   refetch: () => void;
 } {
-  const quoteQuery = useMarketData([...MARKET_CONTEXT_QUOTE_SYMBOLS]);
-  const dominanceQuery = useCryptoDominance();
+  const quoteQuery = useMarketData(
+    enabled ? [...MARKET_CONTEXT_QUOTE_SYMBOLS] : [],
+  );
+  const dominanceQuery = useCryptoDominance(enabled);
   const ihsgQuery = useQuery({
     queryKey: [
       "market-context",
@@ -40,6 +42,7 @@ export function useMarketContexts(): {
       IHSG_VOLATILITY_RANGE,
       IHSG_VOLATILITY_INTERVAL,
     ],
+    enabled,
     queryFn: () =>
       fetchYahooChart(
         IDX_BENCHMARK_SYMBOL,

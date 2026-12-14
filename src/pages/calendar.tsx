@@ -38,10 +38,18 @@ import { Card, CardContent, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { CalendarDetailDialog } from "@/features/economic-calendar/components/calendar-detail-dialog";
+import {
+  Popover,
+  PopoverContent,
+  PopoverDescription,
+  PopoverHeader,
+  PopoverTitle,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import { Separator } from "@/components/ui/separator";
 import { FilterGroup } from "@/components/shared/filter-group";
 import { PageHelp } from "@/components/shared/page-help";
-import { BADGE } from "@/constants/taxonomy/palette";
+import { BADGE, PALETTE } from "@/constants/taxonomy/palette";
 import { useAppDispatch } from "@/store/hooks";
 import { uiActions } from "@/store/slices/ui-slice";
 
@@ -125,7 +133,7 @@ export default function CalendarPage() {
   }), [todayStr, ribbonOffset, matchingEvents, locale]);
   const canPrevWeek = ribbonDates[0].dateStr > `${todayStr.slice(0, 7)}-01`;
   const canNextWeek = calendarDate(ribbonDates[6].date.getTime() + 86_400_000).slice(0, 7) === todayStr.slice(0, 7);
-  const ribbonRangeLabel = `${ribbonDates[0].date.toLocaleDateString(locale, { day: "numeric", month: "short", timeZone: "Asia/Jakarta" })} – ${ribbonDates[6].date.toLocaleDateString(locale, { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Jakarta" })}`;
+  const ribbonRangeLabel = `${ribbonDates[0].date.toLocaleDateString(locale, { day: "numeric", month: "long", timeZone: "Asia/Jakarta" })} – ${ribbonDates[6].date.toLocaleDateString(locale, { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Jakarta" })}`;
 
   // Filter options for FilterGroup in chronological order
   const timeHorizonOptions = useMemo(
@@ -266,40 +274,157 @@ export default function CalendarPage() {
     <div className="w-full bg-background py-10">
       <div className="mx-auto flex max-w-7xl flex-col gap-8 px-6">
         {/* Page Header */}
-        <div className="min-w-0">
-          <div className="flex w-fit max-w-full items-start gap-2">
-            <h1 className="min-w-0 text-3xl font-bold uppercase tracking-tight text-foreground">
-              {t("calendar.title")}
-            </h1>
-            <PageHelp
-              title={t("calendar.title")}
-              description={t("page_help.calendar")}
-            />
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+          <div className="min-w-0">
+            <div className="flex w-fit max-w-full items-start gap-2">
+              <h1 className="min-w-0 text-3xl font-bold uppercase tracking-tight text-foreground">
+                {t("calendar.title")}
+              </h1>
+              <PageHelp
+                title={t("calendar.title")}
+                description={t("page_help.calendar")}
+              />
+            </div>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {t("calendar.subtitle")}
+            </p>
           </div>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {t("calendar.subtitle")}
-          </p>
+
+          {!failed && (incomplete || stale) && (
+            <div
+              role="status"
+              className="flex flex-wrap items-center gap-1.5 self-start sm:self-auto shrink-0"
+            >
+              <Popover>
+                <PopoverTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className={cn(
+                      "h-8 gap-1.5 px-2.5 text-xs font-semibold cursor-pointer",
+                      BADGE.warning.bg,
+                      BADGE.warning.border,
+                      PALETTE.warning.textStrong,
+                      "hover:bg-amber-500/20",
+                    )}
+                  >
+                    <AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />
+                    <span>
+                      {t(
+                        incomplete
+                          ? "calendar.coverage_partial_title"
+                          : "calendar.coverage_stale_title",
+                      )}
+                    </span>
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent
+                  align="end"
+                  side="bottom"
+                  collisionPadding={16}
+                  className="w-80 space-y-2.5 p-3 text-xs"
+                >
+                  <PopoverHeader>
+                    <PopoverTitle className="text-xs font-bold uppercase tracking-wider text-foreground">
+                      {t(
+                        incomplete
+                          ? "calendar.coverage_partial_title"
+                          : "calendar.coverage_stale_title",
+                      )}
+                    </PopoverTitle>
+                    <PopoverDescription className="space-y-1 text-xs leading-relaxed text-muted-foreground">
+                      {incomplete && (
+                        <span className="block">{t("calendar.coverage_partial")}</span>
+                      )}
+                      {stale && (
+                        <span className="block">{t("calendar.coverage_stale")}</span>
+                      )}
+                    </PopoverDescription>
+                  </PopoverHeader>
+
+                  {sources.length > 0 && (
+                    <div className="space-y-1 border-t border-border pt-2">
+                      {sources.map((src) => (
+                        <div
+                          key={src.source}
+                          className="flex items-center justify-between gap-2 text-xs"
+                        >
+                          <span className="font-medium text-foreground">
+                            {CALENDAR_SOURCES[src.source].name}
+                          </span>
+                          <span
+                            className={cn(
+                              "font-semibold",
+                              src.status === "unavailable"
+                                ? PALETTE.negative.textStrong
+                                : src.stale
+                                  ? PALETTE.warning.textStrong
+                                  : PALETTE.positive.textStrong,
+                            )}
+                          >
+                            {t(
+                              src.status === "unavailable"
+                                ? "calendar.source_status_unavailable"
+                                : src.stale
+                                  ? "calendar.source_status_stale"
+                                  : "calendar.source_status_ok",
+                            )}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => void refetch()}
+                    disabled={isFetching}
+                    aria-busy={isFetching}
+                    className="w-full font-bold text-xs cursor-pointer gap-1.5 tracking-tight"
+                  >
+                    <RefreshCw
+                      aria-hidden="true"
+                      className={cn("h-3.5 w-3.5", isFetching && "animate-spin")}
+                    />
+                    <span>{t("common.retry")}</span>
+                  </Button>
+                </PopoverContent>
+              </Popover>
+
+              <Button
+                type="button"
+                variant="link"
+                size="icon"
+                onClick={() => void refetch()}
+                disabled={isFetching}
+                aria-busy={isFetching}
+                title={t("common.retry")}
+                aria-label={t("common.retry")}
+                className="h-8 w-8 sm:h-7 sm:w-7 text-muted-foreground transition-colors flex items-center justify-center hover:text-primary hover:bg-muted cursor-pointer"
+              >
+                <RefreshCw
+                  aria-hidden="true"
+                  className={cn("h-4 w-4", isFetching && "animate-spin")}
+                />
+              </Button>
+            </div>
+          )}
         </div>
 
         <Separator />
 
-        {(failed || incomplete || stale) && (
+        {failed && (
           <Card className="border border-border">
-            <Empty role={failed ? "alert" : "status"}>
+            <Empty role="alert">
               <EmptyHeader>
                 <EmptyMedia variant="icon">
                   <AlertCircle aria-hidden="true" />
                 </EmptyMedia>
-                <EmptyTitle>
-                  {t(failed ? "common.load_error_title" : incomplete ? "calendar.coverage_partial_title" : "calendar.coverage_stale_title")}
-                </EmptyTitle>
+                <EmptyTitle>{t("common.load_error_title")}</EmptyTitle>
                 <EmptyDescription>
-                  {failed ? t("common.load_error_description") : (
-                    <>
-                      {incomplete && <p>{t("calendar.coverage_partial")}</p>}
-                      {stale && <p>{t("calendar.coverage_stale")}</p>}
-                    </>
-                  )}
+                  {t("common.load_error_description")}
                 </EmptyDescription>
               </EmptyHeader>
               <EmptyContent>

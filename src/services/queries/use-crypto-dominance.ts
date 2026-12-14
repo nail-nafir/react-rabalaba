@@ -13,9 +13,10 @@ import type { Dominance } from "@/types/market";
  * simply omit it (graceful). Shares the ["dominance"] queryKey so every caller
  * (market context, summary row) reuses a single cache entry / request.
  */
-export function useCryptoDominance() {
+export function useCryptoDominance(enabled = true) {
   return useQuery<Dominance>({
     queryKey: ["dominance"],
+    enabled,
     queryFn: fetchDominance,
     staleTime: 1_800_000, // 30 min — market context does not need tick cadence
     gcTime: 3_600_000, // 1 h — keep stale data in memory even after unmount

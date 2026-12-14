@@ -15,16 +15,15 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { ActionButtonContent } from "@/components/shared/action-button-content";
-import type { AccessCodeRow } from "@/services/supabase/database.types";
 import { toast } from "sonner";
 
 interface RemoveCodeDialogProps {
-  code: AccessCodeRow;
-  onDelete: (code: string) => Promise<boolean>;
+  label: string;
+  onDelete: () => Promise<boolean>;
 }
 
 export function RemoveCodeDialog({
-  code,
+  label,
   onDelete,
 }: RemoveCodeDialogProps) {
   const { t } = useTranslation();
@@ -32,7 +31,7 @@ export function RemoveCodeDialog({
   const [isDeleting, setIsDeleting] = useState(false);
 
   const handleDelete = async (): Promise<boolean> => {
-    const success = await onDelete(code.code);
+    const success = await onDelete();
     if (success) {
       toast.success(t("toasts.access_code.delete_success"));
     } else {
@@ -63,7 +62,7 @@ export function RemoveCodeDialog({
           variant="link"
           size="icon"
           aria-label={t("admin.codes_delete_confirm_title", {
-            code: code.code,
+            code: label,
           })}
           className="h-7 w-7 text-muted-foreground transition-colors flex items-center justify-center hover:text-destructive hover:bg-muted cursor-pointer"
         >
@@ -79,7 +78,7 @@ export function RemoveCodeDialog({
             {t("admin.codes_delete_confirm_title")}
           </AlertDialogTitle>
           <AlertDialogDescription>
-            {t("admin.codes_delete_confirm_desc", { code: code.code })}
+            {t("admin.codes_delete_confirm_desc", { code: label })}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

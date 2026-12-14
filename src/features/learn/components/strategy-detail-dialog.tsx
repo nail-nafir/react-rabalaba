@@ -20,7 +20,7 @@ import { DIFFICULTY_COLORS, type TradingStrategy } from "../types/learn";
 export interface StrategyDetailDialogProps {
   strategy: TradingStrategy;
   trigger: ReactElement;
-  /** Driven by `/learn?tab=strategies&strategy=<id>` (see `useDialogParam`). */
+  /** Driven by `/learn/strategies?strategy=<id>` (see `useDialogParam`). */
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }

@@ -5,7 +5,8 @@
  */
 import { useState, type ReactElement } from "react";
 import { useTranslation } from "react-i18next";
-import { Copy, CheckCircle2, Calendar as CalendarIcon, X } from "lucide-react";
+import { CopyInvitationButton } from "./copy-invitation-button";
+import { CheckCircle2, Calendar as CalendarIcon, X } from "lucide-react";
 import { format } from "date-fns";
 import { id as localeId, enUS as localeEn } from "react-day-picker/locale";
 import { useForm, Controller } from "react-hook-form";
@@ -144,17 +145,7 @@ function InviteFormContent({ origin, saving, setSaving }: InviteFormProps) {
             <span className="flex-1 truncate text-[11px] text-foreground select-all">
               {url}
             </span>
-            <Button
-              size="icon-xs"
-              variant="ghost"
-              onClick={() => {
-                navigator.clipboard.writeText(url);
-                toast.success(t("toasts.invitation.link_copied"));
-              }}
-              className="h-7 w-7 shrink-0 text-muted-foreground hover:text-primary"
-            >
-              <Copy className="h-3.5 w-3.5" />
-            </Button>
+            <CopyInvitationButton url={url} />
           </div>
         </div>
 

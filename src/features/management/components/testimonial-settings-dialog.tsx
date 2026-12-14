@@ -1,3 +1,4 @@
+import { MAX_TESTIMONIAL_SLOTS } from "@/features/testimonials/constants";
 import { useState, type ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
@@ -14,22 +15,23 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { useAdminTestimonials } from "@/features/management/hooks/use-admin-testimonials";
+import type { AdminTestimonials } from "@/features/management/hooks/use-admin-testimonials";
 import { SettingRow } from "./setting-row";
 
-interface TestimonialSettingsDialogProps {
+interface TestimonialSettingsDialogProps extends Pick<AdminTestimonials, "maxSlots" | "updateMaxSlots"> {
   trigger?: ReactElement;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
 }
 
 export function TestimonialSettingsDialog({
+  maxSlots,
+  updateMaxSlots,
   trigger,
   open: controlledOpen,
   onOpenChange: setControlledOpen,
 }: TestimonialSettingsDialogProps) {
   const { t } = useTranslation();
-  const { maxSlots, updateMaxSlots } = useAdminTestimonials();
 
   const [internalOpen, setInternalOpen] = useState(false);
   const open = controlledOpen ?? internalOpen;
@@ -86,12 +88,12 @@ export function TestimonialSettingsDialog({
               <Input
                 type="number"
                 min={1}
-                max={12}
+                max={MAX_TESTIMONIAL_SLOTS}
                 value={slotCount}
                 onChange={(e) => {
                   const val = parseInt(e.target.value, 10);
                   if (!isNaN(val)) {
-                    setSlotCount(Math.max(1, Math.min(12, val)));
+                    setSlotCount(Math.max(1, Math.min(MAX_TESTIMONIAL_SLOTS, val)));
                   }
                 }}
                 className="w-24 h-8 text-xs font-semibold text-center"

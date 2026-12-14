@@ -407,24 +407,47 @@ test('Calendar keeps one recovery panel and usable data across source states in 
         assert.doesNotMatch(html, /Jadwal dari sumber berhasil dimuat|Source schedules loaded/, label);
         assert.doesNotMatch(header, /Federal Reserve|Yahoo Finance/, `Closed overlays are not server-rendered: ${label}`);
         assert.doesNotMatch(text, /Lagi cek sumber|Checking sources|Dicek|Checked/, `Header has no loading or source metadata text: ${label}`);
-        assert.doesNotMatch(header, /role="(?:status|alert)"/, `Status is outside the header: ${label}`);
-        for (const message of ['coverage_partial', 'coverage_stale']) {
-          assert.equal(html.split(instance.t(`calendar.${message}`)).length - 1, state.messages.includes(message) ? 1 : 0, `${label}: ${message} appears only in the panel`);
-        }
         const buttons = [...html.matchAll(/<button\b[^>]*>[\s\S]*?<\/button>/g)].map(([button]) => button);
         const retries = buttons.filter((button) => button.includes(instance.t('common.retry')));
         assert.equal(retries.length, state.title ? 1 : 0, `One recovery action: ${label}`);
         assert.equal(buttons.some((button) => button.includes(`aria-label="${instance.t('journal.refresh')}"`)), !state.title, `Agenda refresh is absent during recovery: ${label}`);
         const retry = retries[0];
-        if (retry) {
+        if (state.failed) {
+          assert.doesNotMatch(header, /role="(?:status|alert)"/, `Fatal failure stays outside header: ${label}`);
           assert.ok(status.includes(instance.t(state.title)), `Status title: ${label}`);
-          assert.match(status, new RegExp(`role="${state.failed ? 'alert' : 'status'}"`), label);
-          assert.ok(status.includes(retry), `Retry is before the content: ${label}`);
+          assert.match(status, /role="alert"/, label);
+          assert.ok(status.includes(retry), `Retry is in failure container: ${label}`);
           assert.equal(/disabled=""/.test(retry), Boolean(state.retrying), label);
           assert.equal(/aria-busy="true"/.test(retry), Boolean(state.retrying), label);
-          if (state.failed) assert.ok(status.includes(instance.t('common.load_error_description')), label);
+          assert.ok(status.includes(instance.t('common.load_error_description')), label);
+        } else if (state.title) {
+          assert.doesNotMatch(status, /data-slot="(?:card|empty)"|role="(?:status|alert)"/, `Non-fatal degraded state adds zero new container below separator: ${label}`);
+          assert.ok(header.includes(instance.t(state.title)), `Inline header status title: ${label}`);
+          assert.match(header, /role="status"/, label);
+          assert.match(header, /data-slot="popover-trigger"[^>]*data-state="closed"/, `Popover starts closed: ${label}`);
+          assert.ok(header.includes(retry), `Retry is in header slot: ${label}`);
+          assert.equal(/disabled=""/.test(retry), Boolean(state.retrying), label);
+          assert.equal(/aria-busy="true"/.test(retry), Boolean(state.retrying), label);
         } else {
+          assert.doesNotMatch(header, /role="(?:status|alert)"/, label);
           assert.doesNotMatch(status, /role="(?:status|alert)"/, label);
+        }
+        if (!state.failed) {
+          assert.equal(
+            instance.t('calendar.details').trim().split(/\s+/).length,
+            2,
+            `Details CTA must be two words: ${label}`,
+          );
+          if (language === 'id') {
+            assert.ok(html.includes('28 September') && html.includes('4 Oktober 2026'), `Unabbreviated ID period month: ${label}`);
+            assert.doesNotMatch(html, /\b28 Sep\b|\b4 Okt\b/, label);
+          } else {
+            assert.ok(html.includes('September 28') && html.includes('October 4, 2026'), `Unabbreviated EN period month: ${label}`);
+            assert.doesNotMatch(html, /\bSep 28\b|\bOct 4\b/, label);
+          }
+          if (state.sources && !state.empty && !state.events) {
+            assert.ok(html.includes(`<span>${instance.t('calendar.details')}</span>`), `Two-word details CTA on catalyst: ${label}`);
+          }
         }
         if (!state.sources) {
           assert.match(html, /data-slot="skeleton"/, label);
@@ -437,5 +460,23 @@ test('Calendar keeps one recovery panel and usable data across source states in 
         if (state.failed) assert.doesNotMatch(html, /role="status"|data-slot="skeleton"/, label);
       } finally { client.clear(); }
     }
+  }
+});
+
+test('Calendar page Popover renders full degraded copy, source status breakdown, and zero abbreviated months', () => {
+  const source = readFileSync('src/pages/calendar.tsx', 'utf8');
+  assert.doesNotMatch(source, /month:\s*"short"/);
+  const popoverStart = source.indexOf('<Popover>');
+  assert.notEqual(popoverStart, -1);
+  const popoverBlock = source.slice(popoverStart, source.indexOf('</Popover>', popoverStart));
+  assert.doesNotMatch(popoverBlock, /—/);
+  for (const key of [
+    'calendar.coverage_partial',
+    'calendar.coverage_stale',
+    'calendar.source_status_ok',
+    'calendar.source_status_stale',
+    'calendar.source_status_unavailable',
+  ]) {
+    assert.ok(popoverBlock.includes(key), `Missing ${key} in PopoverContent`);
   }
 });

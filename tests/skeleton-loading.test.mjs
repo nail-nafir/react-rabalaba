@@ -36,8 +36,8 @@ test("skeleton keeps one shared animation and surface baseline", () => {
 
 test("shared table skeletons preserve their live column counts", () => {
   const expectedColumns = {
-    SkeletonAssetSignalRow: 11,
-    SkeletonFollowHistoryRow: 9,
+    SkeletonAssetSignalRow: 9,
+    SkeletonFollowHistoryRow: 8,
     SkeletonJournalAssetRow: 8,
     SkeletonAdminUserRow: 7,
     SkeletonPaymentMethodRow: 5,
@@ -96,12 +96,16 @@ test("testimonials loading rows preserve every live column", () => {
 test("page and dialog loading shells reserve their final content geometry", () => {
   const statistics = read("src/pages/management/statistics.tsx");
   const assetDialog = read("src/features/trading-plan/components/asset-detail-dialog.tsx");
+  const backtestPanel = read(
+    "src/features/trading-plan/components/backtest-performance-panel.tsx",
+  );
   const tradeDialog = read("src/features/follow-trade/components/trade-detail-dialog.tsx");
 
   assert.match(statistics, /h-64 w-full rounded-xl/);
   assert.match(statistics, /min-h-40 flex-1 flex-col rounded-lg/);
   assert.match(assetDialog, /h-8 w-32 max-w-full/);
-  assert.match(assetDialog, /mx-auto size-24 rounded-full/);
+  assert.match(backtestPanel, /h-7 w-28/);
+  assert.match(backtestPanel, /h-2 w-full rounded-full/);
   assert.match(tradeDialog, /h-6 w-20/);
 });
 

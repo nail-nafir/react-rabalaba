@@ -31,6 +31,7 @@ export function rowToFollowedTrade(r: JournalTradeRow): FollowedTrade {
       ? Date.parse(r.decision_candle_closed_at)
       : undefined,
     regime: r.regime ?? undefined,
+    trendAtEntry: r.trend_at_entry ?? undefined,
     higherTimeframeTrend: r.higher_timeframe_trend ?? undefined,
     directionScore: r.direction_score ?? undefined,
     followedAt: Date.parse(r.opened_at),
@@ -66,6 +67,7 @@ export function followedTradeToInsert(t: FollowedTrade): JournalTradeInsert {
       ? new Date(t.decisionCandleClosedAt).toISOString()
       : null,
     regime: t.regime ?? null,
+    trend_at_entry: t.trendAtEntry ?? null,
     higher_timeframe_trend: t.higherTimeframeTrend ?? null,
     direction_score: t.directionScore ?? null,
     status: t.status,

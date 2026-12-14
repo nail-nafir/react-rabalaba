@@ -2,6 +2,13 @@ import { useTranslation } from "react-i18next";
 import { useMemo, useRef, useState } from "react";
 import { formatPrice } from "@/lib/formatters";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import {
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
+} from "@/components/ui/accordion";
 import { useFavorites } from "@/features/market/hooks/use-favorites";
 import { usePremiumAccess } from "@/features/auth/hooks/use-premium-access";
 import { toast } from "sonner";
@@ -18,6 +25,13 @@ import { SIGNAL_EPISODE_STATES_QUERY_KEY } from "@/features/market/hooks/use-sig
 import { resolveAnalysisText } from "@/lib/analysis-text";
 import { normalizeYahooCandles } from "@/core/market/candles";
 import { TradeSetupChart, TradeSetupChartSettings } from "./trade-setup-chart";
+import {
+  computeChartStats,
+  isHourlyCandleSeries,
+  type ChartShareSnapshot,
+  type ChartTimeframe,
+} from "../model/chart-indicators";
+import { TrendIndicator } from "@/components/shared/trend-indicator";
 import { useShareSetup } from "../hooks/use-share-setup";
 import { buildAssetResearchContext } from "@/features/chat/terminal-context-builders";
 import type { TerminalResearchContext } from "@/features/chat/terminal-context";
@@ -31,19 +45,58 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardTitle,
-} from "@/components/ui/card";
 import { useMarketData } from "@/services/queries/use-market-data";
 import { useCryptoContext } from "@/services/queries/use-crypto-context";
 import { useIdxContext } from "@/services/queries/use-idx-context";
 import { useUsContext } from "@/services/queries/use-us-context";
+import { useCryptoDominance } from "@/services/queries/use-crypto-dominance";
+import { useMarketContexts } from "@/services/queries/use-market-context";
+import { useSectorRotation } from "@/services/queries/use-sector-rotation";
 import { useFundamentals } from "@/services/queries/use-fundamentals";
 import { useMacroContext } from "@/services/queries/use-macro-context";
-import { EventRiskBadge, MacroContextCard } from "./macro-context";
+import {
+  useBtcEtfSummary,
+  useCotPositions,
+  useCryptoDerivatives,
+  useCryptoSentiment,
+  useUpcomingHighImpactEvents,
+} from "@/services/queries/use-market-intelligence";
+import {
+  findCryptoDerivative,
+  isEarningsSoon,
+} from "@/features/market/model/market-intelligence";
+import {
+  EIDO_SYMBOL,
+  IDX_BENCHMARK_SYMBOL,
+  LQ45_SYMBOL,
+} from "@/constants/idx";
+import {
+  DXY_SYMBOL,
+  US10Y_SYMBOL,
+  US_BENCHMARK_SYMBOL,
+  VIX_SYMBOL,
+} from "@/constants/us";
+import { EventRiskBadge } from "./macro-context";
+import { BacktestPerformancePanel } from "./backtest-performance-panel";
+import { DayRangeCard } from "./day-range-card";
+import {
+  CotPositionCard,
+  EarningsSoonBadge,
+  PerpDerivativesCard,
+} from "./asset-intelligence-cards";
+import {
+  CotOverviewCard,
+  CryptoMajorPerpsCard,
+  CryptoSentimentCycleCard,
+  CryptoSpotLiquidityCard,
+  GlobalMacroAgendaCard,
+  IdxExecutionRulesCard,
+  IdxForeignFlowCard,
+  IdxMacroPressureCard,
+  UsMacroCard,
+} from "./dialog-radar-cards";
+import { SectorRotationCard } from "./sector-rotation-card";
+import { CardSourceFooter } from "./card-source-footer";
 import { useQueryClient } from "@tanstack/react-query";
 import { PercentageChange } from "@/components/shared/percentage-change";
 import {
@@ -57,12 +110,8 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { CategoryScoreChart } from "@/components/charts/category-score-chart";
-import { WinRateRing } from "@/components/charts/win-rate-ring";
 import { Badge } from "@/components/ui/badge";
 import {
-  RISK_COLORS,
-  REGIME_COLORS,
-  REGIME_LABEL_KEYS,
   SIGNAL_LABEL_KEYS,
   SIGNAL_COLORS,
   ACCUMULATION_LABEL_KEYS,
@@ -78,7 +127,6 @@ import {
   Target,
   AlertCircle,
   TrendingUp,
-  BarChart3,
   Gauge,
   Activity,
   Bot,
@@ -87,6 +135,7 @@ import {
   Share2,
   RefreshCw,
 } from "lucide-react";
+import type { AssetType } from "@/types/asset";
 import type { JournalSignalStateRow } from "@/types/journal";
 import type { SuppressedReason } from "@/types/engine";
 
@@ -98,6 +147,9 @@ const SUPPRESSED_REASON_KEYS: Record<SuppressedReason, string> = {
   cost: "dialog.suppressed_reason_cost",
 };
 
+const STANDARD_BADGE_CLASS =
+  "rounded-md text-[10px] font-bold uppercase tracking-wider";
+
 function AssetDetailErrorContent({
   onRetry,
   isRetrying,
@@ -108,7 +160,6 @@ function AssetDetailErrorContent({
   const { t } = useTranslation();
 
   return (
-    // The grid, gap, padding and scroll its own DialogContent used to give it.
     <div className="grid min-h-0 gap-4 overflow-y-auto p-4">
       <DialogHeader>
         <DialogTitle className="text-lg font-bold text-foreground flex items-center gap-2">
@@ -125,7 +176,9 @@ function AssetDetailErrorContent({
             <AlertCircle aria-hidden="true" />
           </EmptyMedia>
           <EmptyTitle>{t("common.load_error_title")}</EmptyTitle>
-          <EmptyDescription>{t("common.load_error_description")}</EmptyDescription>
+          <EmptyDescription>
+            {t("common.load_error_description")}
+          </EmptyDescription>
         </EmptyHeader>
         <EmptyContent>
           <Button
@@ -170,7 +223,7 @@ export function AssetDetailDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        className="sm:w-[calc(100%-2rem)] sm:max-w-4xl max-h-[85vh] border border-border text-foreground flex flex-col gap-0 p-0 overflow-hidden"
+        className="sm:w-[calc(100%-2rem)] sm:max-w-4xl max-h-[85vh] ring-0 border border-border text-foreground flex flex-col gap-0 p-0 overflow-hidden"
         onCloseAutoFocus={(event) => {
           if (handingOffToSensei.current) event.preventDefault();
           handingOffToSensei.current = false;
@@ -216,19 +269,92 @@ function AssetDetailDialogContent({
   } = useMarketData(querySymbol ? [querySymbol] : []);
   const asset = assets?.[0];
 
-  // Apply the same enrichment the screener uses (shared enrichAsset chain),
-  // so conviction / tier shown here is consistent: benchmark context may
-  // de-rate; optional flow/fundamental reads are display-only.
   const { data: marketContext } = useCryptoContext();
   const { data: idxContext } = useIdxContext();
   const { data: usContext } = useUsContext();
-  // Fundamentals/analyst overlay (stocks only) — one extra fetch for the open
-  // asset; cached a day. Null when unavailable (graceful).
   const { data: fundamentals } = useFundamentals(
     asset?.symbol,
     asset?.assetType,
   );
   const macro = useMacroContext(asset);
+  const [openAccordions, setOpenAccordions] = useState<string[]>([]);
+  const isContextOpen = openAccordions.includes("context");
+  const assetType = asset?.assetType;
+
+  const { data: perpData, isLoading: perpLoading } = useCryptoDerivatives(
+    assetType === "crypto",
+  );
+  const { data: cotData, isLoading: cotLoading } = useCotPositions(
+    assetType === "commodity" || assetType === "forex",
+  );
+  const { events: upcomingEvents, isLoading: eventsLoading } =
+    useUpcomingHighImpactEvents(macro.now, { limit: 3 });
+
+  const radarQuoteSymbols = useMemo(() => {
+    if (!isContextOpen || !assetType) return [];
+    const symbols: string[] = [US10Y_SYMBOL, VIX_SYMBOL];
+    if (assetType === "id-stock") {
+      symbols.push(EIDO_SYMBOL, LQ45_SYMBOL, IDX_BENCHMARK_SYMBOL);
+    } else if (assetType === "us-stock") {
+      symbols.push(DXY_SYMBOL, US_BENCHMARK_SYMBOL);
+    } else if (assetType === "commodity" || assetType === "forex") {
+      symbols.push(DXY_SYMBOL);
+    }
+    return symbols;
+  }, [assetType, isContextOpen]);
+
+  const { data: radarQuotes, isLoading: radarQuotesLoading } =
+    useMarketData(radarQuoteSymbols);
+  const radarBySymbol = useMemo(
+    () => new Map(radarQuotes.map((item) => [item.symbol, item])),
+    [radarQuotes],
+  );
+
+  const { summary: btcEtf, isLoading: etfLoading } = useBtcEtfSummary(
+    isContextOpen && assetType === "crypto",
+  );
+  const { data: cryptoSentiment, isLoading: sentimentLoading } =
+    useCryptoSentiment(isContextOpen && assetType === "crypto");
+  const { data: dominance } = useCryptoDominance(
+    isContextOpen && assetType === "crypto",
+  );
+  const { data: marketContexts } = useMarketContexts(
+    isContextOpen && assetType === "id-stock",
+  );
+  const sectorMarket =
+    assetType === "us-stock"
+      ? "us"
+      : assetType === "id-stock"
+        ? "id"
+        : null;
+  const { data: sectorRows, isLoading: sectorLoading } = useSectorRotation(
+    sectorMarket,
+    isContextOpen && sectorMarket !== null,
+  );
+
+  const cotCommodities = useMemo(
+    () => (cotData?.items ?? []).filter((item) => item.group === "managed_money"),
+    [cotData],
+  );
+  const cotForex = useMemo(
+    () => (cotData?.items ?? []).filter((item) => item.group === "leveraged_funds"),
+    [cotData],
+  );
+
+  const perpMetric = useMemo(
+    () =>
+      assetType === "crypto"
+        ? findCryptoDerivative(perpData?.items, asset?.symbol)
+        : null,
+    [asset, assetType, perpData],
+  );
+  const cotMetric = useMemo(
+    () =>
+      assetType === "commodity" || assetType === "forex"
+        ? (cotData?.items.find((item) => item.symbol === asset?.symbol) ?? null)
+        : null,
+    [asset, assetType, cotData],
+  );
   const queryClient = useQueryClient();
   const enriched = useMemo(
     () =>
@@ -263,7 +389,6 @@ function AssetDetailDialogContent({
   const tradingPlan = enriched?.tradingPlan;
   const signalStatus = enriched?.signalStatus;
 
-  // Normalized OHLC candles (shared by the chart, backtest and share card).
   const candles = useMemo(
     () =>
       asset?.quoteIndicators
@@ -272,8 +397,6 @@ function AssetDetailDialogContent({
     [asset],
   );
 
-  // Historical performance (decision-support context shown SEPARATELY from
-  // signal strength). Walk-forward, no-lookahead backtest over fetched candles.
   const {
     data: backtest,
     isLoading: backtestLoading,
@@ -282,18 +405,18 @@ function AssetDetailDialogContent({
     refetch: retryBacktest,
   } = useAssetBacktest(asset, candles, dataUpdatedAt);
 
-  // Calibrate confidence: map this signal's tier + regime to its historical
-  // hit-rate from the same walk-forward backtest. Honest beats precise — shows
-  // "insufficient sample" rather than a fake number when the tier rarely traded.
   const calibration = useMemo(() => {
     const technical = asset?.outlook;
     if (!backtest || !technical || technical.signal === "neutral") return null;
     return calibrateConfidence(backtest, technical.tier, technical.regime);
   }, [backtest, asset]);
 
-  // Current price and change percent
   const currentPrice = asset?.price ?? 0;
   const changePercent = asset?.changePercent ?? 0;
+  const chartStats = useMemo(
+    () => computeChartStats(candles, currentPrice),
+    [candles, currentPrice],
+  );
 
   const researchContext = useMemo<TerminalResearchContext | null>(() => {
     if (!enriched) return null;
@@ -321,27 +444,51 @@ function AssetDetailDialogContent({
   ]);
 
   const { isSharing, shareSetup } = useShareSetup();
-  const [showEma20, setShowEma20] = useState(true);
-  const [showEma50, setShowEma50] = useState(true);
+  const chartSnapshotRef = useRef<ChartShareSnapshot | null>(null);
+  const [chartTf, setChartTf] = useState<ChartTimeframe>("1h");
+  const [showRibbon, setShowRibbon] = useState(true);
+  const [showKeyLevels, setShowKeyLevels] = useState(true);
+  const [showEma20, setShowEma20] = useState(false);
+  const [showEma50, setShowEma50] = useState(false);
   const [showEma200, setShowEma200] = useState(false);
   const [showBollingerBands, setShowBollingerBands] = useState(false);
-  const [showVolume, setShowVolume] = useState(false);
+  const [showVolume, setShowVolume] = useState(true);
   const [showRsi, setShowRsi] = useState(false);
+  const [showStochRsi, setShowStochRsi] = useState(false);
   const [showZones, setShowZones] = useState(true);
   const [showGrid, setShowGrid] = useState(true);
 
+  const hourlySeries = useMemo(() => isHourlyCandleSeries(candles), [candles]);
+  const effectiveTf: ChartTimeframe = hourlySeries ? chartTf : "1h";
+
   const handleShare = () => {
     if (!outlook || !tradingPlan || !asset || !querySymbol) return;
+    const snap = chartSnapshotRef.current;
     shareSetup({
       symbol: querySymbol,
       name: asset.name,
       signal: outlook.signal,
+      trend: outlook.trend,
       strength: outlook.strength,
       grade: outlook.tier,
       currentPrice,
+      changePercent,
       assetType: asset.assetType,
       candles,
       tradingPlan,
+      timeframe: snap?.timeframe ?? effectiveTf,
+      viewport: snap ? { start: snap.start, span: snap.span } : undefined,
+      showRibbon,
+      showKeyLevels,
+      showEma20,
+      showEma50,
+      showEma200,
+      showBollingerBands,
+      showVolume,
+      showRsi,
+      showStochRsi,
+      showZones,
+      showGrid,
     });
   };
 
@@ -361,174 +508,181 @@ function AssetDetailDialogContent({
     );
   }
 
+  const benchmarkNarrative =
+    outlook && outlook.signal !== "neutral"
+      ? asset?.assetType === "crypto" && marketContext
+        ? {
+            title: t("dialog.crypto_context"),
+            text: t("dialog.crypto_context_desc", {
+              riskState: t(
+                marketContext.riskState === "risk_off"
+                  ? "dialog.crypto_risk_off"
+                  : marketContext.riskState === "risk_on"
+                    ? "dialog.crypto_risk_on"
+                    : "dialog.crypto_risk_neutral",
+              ),
+              score: marketContext.btcDirectionScore.toFixed(2),
+              flow: t(
+                marketContext.riskState === "risk_off"
+                  ? "dialog.crypto_flow_risk_off"
+                  : "dialog.crypto_flow_risk_on",
+              ),
+              signal: t(SIGNAL_LABEL_KEYS[outlook.signal]),
+              alignment: t(
+                fightsBenchmark(outlook.signal, marketContext.riskState)
+                  ? "dialog.crypto_fighting"
+                  : "dialog.crypto_aligned",
+              ),
+            }),
+          }
+        : asset?.assetType === "id-stock" && idxContext
+          ? {
+              title: t("dialog.idx_context"),
+              text: t("dialog.idx_context_desc", {
+                riskState: t(
+                  idxContext.riskState === "risk_off"
+                    ? "dialog.idx_risk_off"
+                    : idxContext.riskState === "risk_on"
+                      ? "dialog.idx_risk_on"
+                      : "dialog.idx_risk_neutral",
+                ),
+                score: idxContext.ihsgDirectionScore.toFixed(2),
+                rupiahTrend: t(
+                  idxContext.usdIdrTrend === "bullish"
+                    ? "dialog.idx_rupiah_weakening"
+                    : idxContext.usdIdrTrend === "bearish"
+                      ? "dialog.idx_rupiah_strengthening"
+                      : "dialog.idx_rupiah_stable",
+                ),
+                signal: t(SIGNAL_LABEL_KEYS[outlook.signal]),
+                alignment: t(
+                  fightsBenchmark(outlook.signal, idxContext.riskState)
+                    ? "dialog.idx_fighting"
+                    : "dialog.idx_aligned",
+                ),
+              }),
+            }
+          : asset?.assetType === "us-stock" && usContext
+            ? {
+                title: t("dialog.us_context"),
+                text: t("dialog.us_context_desc", {
+                  riskState: t(
+                    usContext.riskState === "risk_off"
+                      ? "dialog.us_risk_off"
+                      : usContext.riskState === "risk_on"
+                        ? "dialog.us_risk_on"
+                        : "dialog.us_risk_neutral",
+                  ),
+                  score: usContext.spxDirectionScore.toFixed(2),
+                  vix:
+                    typeof usContext.vixLevel === "number"
+                      ? `, VIX ${usContext.vixLevel.toFixed(1)}`
+                      : "",
+                  signal: t(SIGNAL_LABEL_KEYS[outlook.signal]),
+                  alignment: t(
+                    fightsBenchmark(outlook.signal, usContext.riskState)
+                      ? "dialog.us_fighting"
+                      : "dialog.us_aligned",
+                  ),
+                }),
+              }
+            : null
+      : null;
+
+  const earningsSoon = isEarningsSoon(
+    assetFundamentals?.nextEarningsMs,
+    macro.now,
+  );
+  const hasAccumulation = Boolean(
+    accumulation && asset && supportsAccumulation(asset.assetType),
+  );
+  const hasFlowSection = Boolean(hasAccumulation && accumulation);
+  const hasRelativeSection = Boolean(relativeStrength || benchmarkNarrative);
+  const hasContext = Boolean(asset);
+  const backtestWinRatePct =
+    backtest && backtest.trades > 0
+      ? Math.round(Math.min(1, Math.max(0, backtest.winRate)) * 100)
+      : null;
+
+  const rsiBadgeClass = outlook
+    ? outlook.indicators.rsi > 70
+      ? badgeClass(BADGE.negative)
+      : outlook.indicators.rsi < 30
+        ? badgeClass(BADGE.positive)
+        : badgeClass(BADGE.neutral)
+    : badgeClass(BADGE.neutral);
+
   return (
     <>
-      <DialogHeader className="shrink-0 bg-popover p-4 pb-0">
-        <DialogTitle className="text-lg font-bold text-foreground flex items-center gap-2">
-          {querySymbol}
-          {outlook && (
-            <Badge
-              variant="outline"
-              className={cn(
-                "font-bold tracking-wider uppercase text-[10px] rounded-md",
-                SIGNAL_COLORS[outlook.signal].bg,
-                SIGNAL_COLORS[outlook.signal].text,
-                SIGNAL_COLORS[outlook.signal].border,
-              )}
-            >
-              {t(
-                signalStatus === "unavailable"
-                  ? "dialog.signal_unavailable"
-                  : SIGNAL_LABEL_KEYS[outlook.signal],
-              )}
-            </Badge>
-          )}
-        </DialogTitle>
-        <DialogDescription className="text-xs text-muted-foreground leading-relaxed mt-1">
-          {asset
-            ? `${asset.name} · ${t(`common.asset_types.${asset.assetType.replaceAll("-", "_")}`)}`
-            : t("dialog.market_loading_desc")}
-        </DialogDescription>
-
-        {/* Price row */}
-        {chartLoading ? (
-          <div className="mt-2 flex items-end justify-between gap-3">
-            <div className="min-w-0 space-y-1">
-              <Skeleton className="h-3 w-24" />
-              <div className="flex min-w-0 items-end gap-3">
-                <Skeleton className="h-8 w-32 max-w-full" />
-                <Skeleton className="h-4 w-16 shrink-0" />
-              </div>
-            </div>
-            <Skeleton className="size-9 shrink-0 rounded-md" />
-          </div>
-        ) : (
-          <div className="flex items-end justify-between gap-3 mt-2">
-            <div className="space-y-1 min-w-0">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-                {t("journal.current_price")}
-              </p>
-              <div className="flex items-end gap-3 min-w-0">
-                <span className="text-xl sm:text-3xl font-bold wrap-break-word">
-                  {formatPrice(currentPrice, asset?.assetType)}
-                </span>
-                <PercentageChange
-                  value={changePercent}
-                  className="text-sm pb-1"
-                />
-              </div>
-            </div>
-
-            {/* Favorite Button (Right-aligned) */}
-            {hasAccess ? (
-              <Button
-                variant="outline"
-                size="icon"
-                className={cn(
-                  "h-9 w-9 cursor-pointer transition-all duration-200",
-                  isStarred
-                    ? "bg-amber-500/10 border-amber-500/50 text-amber-600 hover:bg-amber-500/20 hover:text-amber-700 hover:border-amber-500"
-                    : "hover:bg-muted/80",
-                )}
-                onClick={() => {
-                  if (isStarred) {
-                    removeSymbol(querySymbol);
-                    toast.success(t("toasts.market.favorite_removed"));
-                  } else {
-                    addSymbol(querySymbol);
-                    toast.success(t("toasts.market.favorite_added"));
-                  }
-                }}
-                aria-pressed={isStarred}
-                aria-label={t(
-                  isStarred
-                    ? "dialog.favorite_remove_label"
-                    : "dialog.favorite_add_label",
-                )}
-                title={t(
-                  isStarred
-                    ? "dialog.favorite_remove_label"
-                    : "dialog.favorite_add_label",
-                )}
-              >
-                <Star
-                  aria-hidden="true"
-                  className={cn(
-                    "h-3.5 w-3.5 transition-all duration-200",
-                    isStarred
-                      ? "fill-amber-500 text-amber-500 scale-110"
-                      : "text-muted-foreground/60 hover:scale-110",
-                  )}
-                />
-              </Button>
-            ) : (
-              <LicenseAccessDialog
-                trigger={
-                  <Button
-                    variant="outline"
-                    size="icon"
-                    className="h-9 w-9 cursor-pointer transition-all duration-200 hover:bg-muted/80"
-                    aria-label={t("dialog.favorite_add_label")}
-                    title={t("dialog.favorite_add_label")}
-                  >
-                    <Star
-                      aria-hidden="true"
-                      className="h-3.5 w-3.5 text-muted-foreground/60"
-                    />
-                  </Button>
-                }
-              />
-            )}
-          </div>
-        )}
-
-        {/* Meta badges */}
-        {outlook ? (
-          <div className="flex items-center gap-3 mt-3 flex-wrap">
-            <Badge
-              variant="outline"
-              className={cn(
-                "font-bold uppercase tracking-wider text-[10px] rounded-md",
-                RISK_COLORS[outlook.risk].bg,
-                RISK_COLORS[outlook.risk].text,
-                RISK_COLORS[outlook.risk].border,
-              )}
-            >
-              {t(`common.risk_levels.${outlook.risk}`)}
-            </Badge>
-            <Badge
-              variant="outline"
-              className={cn(
-                "font-semibold uppercase tracking-wider text-[10px] rounded-md",
-                REGIME_COLORS[outlook.regime].bg,
-                REGIME_COLORS[outlook.regime].text,
-                REGIME_COLORS[outlook.regime].border,
-              )}
-            >
-              {t(REGIME_LABEL_KEYS[outlook.regime])}
-            </Badge>
-            {outlook.suppressed && (
+      <DialogHeader className="shrink-0 bg-popover px-4 pt-4 pb-0">
+        {/* Row 1: Pure asset identity + signal badges left (clear of Close X right) */}
+        <div className="min-w-0 pr-8">
+          <DialogTitle className="flex flex-wrap items-center gap-2 text-lg font-bold tracking-tight text-foreground">
+            <span>{querySymbol}</span>
+            {outlook && (
               <Badge
                 variant="outline"
-                className="font-semibold uppercase tracking-wider text-[10px] rounded-md bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30"
+                className={cn(
+                  STANDARD_BADGE_CLASS,
+                  SIGNAL_COLORS[outlook.signal].bg,
+                  SIGNAL_COLORS[outlook.signal].text,
+                  SIGNAL_COLORS[outlook.signal].border,
+                )}
               >
-                {t("dialog.suppressed_badge")}
+                {t(
+                  signalStatus === "unavailable"
+                    ? "dialog.signal_unavailable"
+                    : SIGNAL_LABEL_KEYS[outlook.signal],
+                )}
               </Badge>
             )}
-            <EventRiskBadge context={macro} />
+            {earningsSoon && assetFundamentals?.nextEarningsMs && (
+              <EarningsSoonBadge
+                nextEarningsMs={assetFundamentals.nextEarningsMs}
+              />
+            )}
+          </DialogTitle>
+          <DialogDescription className="mt-0.5 truncate text-xs text-muted-foreground">
+            {asset
+              ? `${asset.name} · ${t(`common.asset_types.${asset.assetType.replaceAll("-", "_")}`)}`
+              : t("dialog.market_loading_desc")}
+          </DialogDescription>
+        </div>
+
+        {/* Row 2: Clean sans Price LEFT, Iconless Trend badge + icon-only Favorite star RIGHT */}
+        {chartLoading ? (
+          <div className="mt-2 flex items-end justify-between gap-3">
+            <div className="flex min-w-0 items-end gap-2.5">
+              <Skeleton className="h-8 w-32 max-w-full" />
+              <Skeleton className="h-4 w-16 shrink-0" />
+            </div>
+            <Skeleton className="h-5 w-20 shrink-0 rounded-md" />
           </div>
         ) : (
-          <div className="flex items-center gap-3 mt-3">
-            <Skeleton className="h-5 w-16 rounded-md" />
-            <Skeleton className="h-5 w-20 rounded-md" />
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+            <div className="flex min-w-0 items-baseline gap-2 tabular-nums">
+              <span className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl wrap-break-word">
+                {formatPrice(currentPrice, asset?.assetType)}
+              </span>
+              <PercentageChange
+                value={changePercent}
+                className="text-sm font-semibold"
+              />
+            </div>
+
+            {outlook && (
+              <div className="ml-auto flex shrink-0 items-center">
+                <TrendIndicator trend={outlook.trend} variant="badge" />
+              </div>
+            )}
           </div>
         )}
-        <Separator className="mt-4" />
+
+        <Separator className="mt-3" />
       </DialogHeader>
 
-      <div className="flex-1 min-h-0 flex flex-col space-y-6 p-4 overflow-y-auto">
+      <div className="flex-1 min-h-0 overflow-y-auto p-4">
         {chartLoading ? (
-          // Loading lives here, not in the top bar: the dialog opened in place.
           <div
             role="status"
             className="flex items-center justify-center py-20 gap-2 text-sm text-muted-foreground"
@@ -537,938 +691,1371 @@ function AssetDetailDialogContent({
             {t("dialog.loading")}
           </div>
         ) : outlook ? (
-          <>
-            {/* Trading Plan */}
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Target className="h-4 w-4 text-primary" />
-                  <h3 className="text-sm font-semibold">
-                    {t("dialog.trading_plan")}
-                  </h3>
-                </div>
-                <div className="flex items-center gap-1">
-                  {researchContext && (
-                    <DialogClose asChild>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        onClick={handleAskSensei}
-                        aria-label={t("chat.ask_sensei")}
-                        title={t("chat.ask_sensei")}
-                        className="size-11 cursor-pointer sm:size-7"
-                      >
-                        <Bot className="size-3.5" aria-hidden="true" />
-                      </Button>
-                    </DialogClose>
-                  )}
-                  {tradingPlan && outlook.signal !== "neutral" && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      onClick={handleShare}
-                      disabled={isSharing}
-                      title={t("dialog.share")}
-                      aria-label={t("dialog.share")}
-                      className="size-11 cursor-pointer sm:size-7"
-                    >
-                      {isSharing ? (
-                        <Loader2
-                          data-icon="inline-start"
-                          className="animate-spin"
-                        />
+          <div className="space-y-4">
+            {/* 1. TradingView-Style Chart + 1-Row Execution Strip + 1-Line Market Stats */}
+            <div className="space-y-3">
+              {asset && candles.length > 0 ? (
+                <TradeSetupChart
+                  candles={candles}
+                  plan={outlook.signal !== "neutral" ? tradingPlan : null}
+                  signal={outlook.signal}
+                  assetType={asset.assetType}
+                  currentPrice={currentPrice}
+                  timeframe={chartTf}
+                  onTimeframeChange={setChartTf}
+                  showRibbon={showRibbon}
+                  onShowRibbonChange={setShowRibbon}
+                  showKeyLevels={showKeyLevels}
+                  onShowKeyLevelsChange={setShowKeyLevels}
+                  showEma20={showEma20}
+                  showEma50={showEma50}
+                  showEma200={showEma200}
+                  showBollingerBands={showBollingerBands}
+                  showVolume={showVolume}
+                  onShowVolumeChange={setShowVolume}
+                  showRsi={showRsi}
+                  onShowRsiChange={setShowRsi}
+                  showStochRsi={showStochRsi}
+                  onShowStochRsiChange={setShowStochRsi}
+                  showZones={showZones}
+                  showGrid={showGrid}
+                  snapshotRef={chartSnapshotRef}
+                  actions={
+                    <>
+                      {hasAccess ? (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          onClick={() => {
+                            if (isStarred) {
+                              removeSymbol(querySymbol);
+                              toast.success(
+                                t("toasts.market.favorite_removed"),
+                              );
+                            } else {
+                              addSymbol(querySymbol);
+                              toast.success(t("toasts.market.favorite_added"));
+                            }
+                          }}
+                          aria-pressed={isStarred}
+                          aria-label={t(
+                            isStarred
+                              ? "dialog.favorite_remove_label"
+                              : "dialog.favorite_add_label",
+                          )}
+                          title={t(
+                            isStarred
+                              ? "dialog.favorite_remove_label"
+                              : "dialog.favorite_add_label",
+                          )}
+                          className={cn(
+                            "size-11 cursor-pointer sm:size-7",
+                            isStarred &&
+                              "text-amber-500 hover:bg-amber-500/10 hover:text-amber-500",
+                          )}
+                        >
+                          <Star
+                            aria-hidden="true"
+                            className={cn(
+                              "size-3.5",
+                              isStarred && "fill-amber-500 text-amber-500",
+                            )}
+                          />
+                        </Button>
                       ) : (
-                        <Share2 data-icon="inline-start" />
+                        <LicenseAccessDialog
+                          trigger={
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-sm"
+                              aria-label={t("dialog.favorite_add_label")}
+                              title={t("dialog.favorite_add_label")}
+                              className="size-11 cursor-pointer sm:size-7"
+                            >
+                              <Star className="size-3.5" aria-hidden="true" />
+                            </Button>
+                          }
+                        />
                       )}
-                    </Button>
-                  )}
-                </div>
-              </div>
+                      {researchContext && (
+                        <DialogClose asChild>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            onClick={handleAskSensei}
+                            aria-label={t("chat.ask_sensei")}
+                            title={t("chat.ask_sensei")}
+                            className="size-11 cursor-pointer sm:size-7"
+                          >
+                            <Bot className="size-3.5" aria-hidden="true" />
+                          </Button>
+                        </DialogClose>
+                      )}
+                      {tradingPlan && outlook.signal !== "neutral" && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          onClick={handleShare}
+                          disabled={isSharing}
+                          title={t("dialog.share")}
+                          aria-label={t("dialog.share")}
+                          className="size-11 cursor-pointer sm:size-7"
+                        >
+                          {isSharing ? (
+                            <Loader2
+                              className="size-3.5 animate-spin"
+                              aria-hidden="true"
+                            />
+                          ) : (
+                            <Share2 className="size-3.5" aria-hidden="true" />
+                          )}
+                        </Button>
+                      )}
+                    </>
+                  }
+                  settings={
+                    <TradeSetupChartSettings
+                      showRibbon={showRibbon}
+                      onShowRibbonChange={setShowRibbon}
+                      showKeyLevels={showKeyLevels}
+                      onShowKeyLevelsChange={setShowKeyLevels}
+                      showEma20={showEma20}
+                      onShowEma20Change={setShowEma20}
+                      showEma50={showEma50}
+                      onShowEma50Change={setShowEma50}
+                      showEma200={showEma200}
+                      onShowEma200Change={setShowEma200}
+                      showBollingerBands={showBollingerBands}
+                      onShowBollingerBandsChange={setShowBollingerBands}
+                      showVolume={showVolume}
+                      onShowVolumeChange={setShowVolume}
+                      showRsi={showRsi}
+                      onShowRsiChange={setShowRsi}
+                      showStochRsi={showStochRsi}
+                      onShowStochRsiChange={setShowStochRsi}
+                      showZones={showZones}
+                      onShowZonesChange={setShowZones}
+                      showGrid={showGrid}
+                      onShowGridChange={setShowGrid}
+                    />
+                  }
+                />
+              ) : (
+                <Empty>
+                  <EmptyHeader>
+                    <EmptyMedia variant="icon">
+                      <Target aria-hidden="true" />
+                    </EmptyMedia>
+                    <EmptyTitle>{t("dialog.no_setup")}</EmptyTitle>
+                    <EmptyDescription>
+                      {t("dialog.no_setup_desc")}
+                    </EmptyDescription>
+                  </EmptyHeader>
+                </Empty>
+              )}
 
-              {/* Custom SVG candlestick visual trade setup */}
-              {outlook.signal === "neutral" || !tradingPlan || !asset ? (
-                signalStatus === "unavailable" ? (
-                  <Empty role="alert">
-                    <EmptyHeader>
-                      <EmptyMedia variant="icon">
-                        <AlertCircle aria-hidden="true" />
-                      </EmptyMedia>
-                      <EmptyTitle>{t("dialog.signal_unavailable")}</EmptyTitle>
-                      <EmptyDescription>
-                        {t("dialog.signal_unavailable_note")}
-                      </EmptyDescription>
-                    </EmptyHeader>
-                    <EmptyContent>
-                      <Button
-                        type="button"
-                        size="lg"
-                        disabled={signalStateFetching}
-                        aria-busy={signalStateFetching}
-                        onClick={() => {
-                          void Promise.all([
-                            queryClient.invalidateQueries({
-                              queryKey: SIGNAL_EPISODE_STATES_QUERY_KEY,
-                            }),
-                            queryClient.invalidateQueries({
-                              queryKey: ["journal-trades"],
-                            }),
-                          ]);
-                        }}
-                      >
-                        <RefreshCw data-icon="inline-start" />
-                        {t("common.retry")}
-                      </Button>
-                    </EmptyContent>
-                  </Empty>
+              {(outlook.signal === "neutral" || !tradingPlan || !asset) &&
+                candles.length > 0 &&
+                (signalStatus === "unavailable" ? (
+                  <Card
+                    size="sm"
+                    className="ring-0 border border-border bg-muted/50"
+                  >
+                    <Empty role="alert">
+                      <EmptyHeader>
+                        <EmptyMedia variant="icon">
+                          <AlertCircle aria-hidden="true" />
+                        </EmptyMedia>
+                        <EmptyTitle>
+                          {t("dialog.signal_unavailable")}
+                        </EmptyTitle>
+                        <EmptyDescription>
+                          {t("dialog.signal_unavailable_note")}
+                        </EmptyDescription>
+                      </EmptyHeader>
+                      <EmptyContent>
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={signalStateFetching}
+                          aria-busy={signalStateFetching}
+                          onClick={() => {
+                            void Promise.all([
+                              queryClient.invalidateQueries({
+                                queryKey: SIGNAL_EPISODE_STATES_QUERY_KEY,
+                              }),
+                              queryClient.invalidateQueries({
+                                queryKey: ["journal-trades"],
+                              }),
+                            ]);
+                          }}
+                        >
+                          <RefreshCw data-icon="inline-start" />
+                          {t("common.retry")}
+                        </Button>
+                      </EmptyContent>
+                    </Empty>
+                  </Card>
                 ) : signalStatus === "pending" || signalStatus === "blocked" ? (
-                  <Empty>
-                    <EmptyHeader>
-                      <EmptyMedia variant="icon">
-                        <Target aria-hidden="true" />
-                      </EmptyMedia>
-                      <EmptyTitle>{t("dialog.no_setup")}</EmptyTitle>
-                      <EmptyDescription>
-                        {t(`dialog.signal_${signalStatus}_note`)}
-                      </EmptyDescription>
-                    </EmptyHeader>
-                  </Empty>
+                  <Card
+                    size="sm"
+                    className="gap-1 ring-0 border border-border bg-muted/50 px-4 py-3"
+                  >
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-foreground">
+                      {t("dialog.no_setup")}
+                    </div>
+                    <p className="text-xs leading-relaxed text-muted-foreground">
+                      {t(`dialog.signal_${signalStatus}_note`)}
+                    </p>
+                  </Card>
                 ) : outlook.suppressed ? (
-                  <Card className="border border-amber-500/30 bg-amber-500/10">
-                    <CardContent className="space-y-1">
-                      <div className="flex items-start justify-between gap-2">
-                        <span className="flex items-center gap-1 text-xs font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">
-                          {t("dialog.suppressed_badge")}
-                        </span>
-                      </div>
-                      <p className="text-xs leading-relaxed text-amber-700/90 dark:text-amber-300/90">
-                        {t("dialog.suppressed_note", {
-                          tier: outlook.tier,
-                          reason: t(
-                            SUPPRESSED_REASON_KEYS[
-                              outlook.suppressedReason ?? "countertrend"
-                            ],
-                          ),
-                        })}
-                      </p>
-                    </CardContent>
-                  </Card>
-                ) : (
-                  <Empty>
-                    <EmptyHeader>
-                      <EmptyMedia variant="icon">
-                        <Target aria-hidden="true" />
-                      </EmptyMedia>
-                      <EmptyTitle>{t("dialog.no_setup")}</EmptyTitle>
-                      <EmptyDescription>{t("dialog.no_setup_desc")}</EmptyDescription>
-                    </EmptyHeader>
-                  </Empty>
-                )
-              ) : (
-                <>
-                  <TradeSetupChart
-                    candles={candles}
-                    plan={tradingPlan}
-                    signal={outlook.signal}
-                    assetType={asset.assetType}
-                    currentPrice={currentPrice}
-                    showEma20={showEma20}
-                    showEma50={showEma50}
-                    showEma200={showEma200}
-                    showBollingerBands={showBollingerBands}
-                    showVolume={showVolume}
-                    showRsi={showRsi}
-                    showZones={showZones}
-                    showGrid={showGrid}
-                    settings={
-                      <TradeSetupChartSettings
-                        showEma20={showEma20}
-                        onShowEma20Change={setShowEma20}
-                        showEma50={showEma50}
-                        onShowEma50Change={setShowEma50}
-                        showEma200={showEma200}
-                        onShowEma200Change={setShowEma200}
-                        showBollingerBands={showBollingerBands}
-                        onShowBollingerBandsChange={setShowBollingerBands}
-                        showVolume={showVolume}
-                        onShowVolumeChange={setShowVolume}
-                        showRsi={showRsi}
-                        onShowRsiChange={setShowRsi}
-                        showZones={showZones}
-                        onShowZonesChange={setShowZones}
-                        showGrid={showGrid}
-                        onShowGridChange={setShowGrid}
-                      />
-                    }
-                  />
-                </>
-              )}
-            </div>
-
-            <Separator />
-
-            {/* Supporting evidence: historical backtest context */}
-            <div className="space-y-4">
-              <div className="flex items-center gap-2">
-                <Gauge className="h-4 w-4 text-primary" />
-                <h3 className="text-sm font-semibold">
-                  {t("dialog.decision_support")}
-                </h3>
-              </div>
-
-              {/* Per-category alignment — bars with signed score (-100..+100) */}
-              <Card className="border border-border bg-muted/50">
-                <CardContent>
-                  <CategoryScoreChart scores={outlook.categoryScores} />
-                </CardContent>
-              </Card>
-
-              {/* Historical backtest + calibrated win-rate (one unit). Moved
-                    up here, right under the category score. */}
-              {backtestLoading ? (
-                <Card
-                  className="border border-border bg-muted/50"
-                  role="status"
-                >
-                  <CardContent className="space-y-4">
-                    <p className="text-xs text-muted-foreground">
-                      {t("dialog.bt_loading")}
-                    </p>
-                    <Skeleton className="mx-auto size-24 rounded-full" />
-                    <div className="flex items-stretch gap-3">
-                      {Array.from({ length: 3 }).map((_, i) => (
-                        <Card
-                          key={i}
-                          className="flex-1 border border-border"
-                          aria-hidden="true"
-                        >
-                          <CardContent className="flex flex-col gap-1">
-                            <Skeleton className="h-5 w-16 max-w-full" />
-                            <Skeleton className="h-3 w-20 max-w-full" />
-                          </CardContent>
-                        </Card>
-                      ))}
-                    </div>
-                  </CardContent>
-                </Card>
-              ) : backtestError ? (
-                <Card className="border border-border bg-muted/50">
-                  <Empty role="alert">
-                    <EmptyHeader>
-                      <EmptyMedia variant="icon">
-                        <AlertCircle aria-hidden="true" />
-                      </EmptyMedia>
-                      <EmptyTitle>{t("dialog.bt_error")}</EmptyTitle>
-                      <EmptyDescription>
-                        {t("dialog.bt_error_desc")}
-                      </EmptyDescription>
-                    </EmptyHeader>
-                    <EmptyContent>
-                      <Button
-                        size="lg"
-                        onClick={() => void retryBacktest()}
-                        disabled={backtestFetching}
-                        aria-busy={backtestFetching}
-                      >
-                        <RefreshCw data-icon="inline-start" />
-                        {t("common.retry")}
-                      </Button>
-                    </EmptyContent>
-                  </Empty>
-                </Card>
-              ) : backtest && backtest.trades > 0 ? (
-                <Card className="border border-border bg-muted/50">
-                  <CardContent className="space-y-4">
-                    <div className="flex justify-center">
-                      <WinRateRing
-                        value={backtest.winRate}
-                        label={t("dialog.bt_trades", {
-                          count: backtest.trades,
-                        })}
-                      />
-                    </div>
-                    <div className="flex items-stretch gap-3">
-                      <Card className="flex-1 border-border border">
-                        <CardContent>
-                          <div
-                            className={cn(
-                              "text-sm font-bold tracking-tight",
-                              backtest.expectancy > 0
-                                ? PALETTE.positive.text
-                                : backtest.expectancy < 0
-                                  ? PALETTE.negative.text
-                                  : "",
-                            )}
-                          >
-                            {backtest.expectancy.toFixed(2)}R
-                          </div>
-                          <CardDescription className="text-[10px] text-muted-foreground">
-                            {t("dialog.bt_expectancy")}
-                          </CardDescription>
-                        </CardContent>
-                      </Card>
-                      <Card className="flex-1 border-border border">
-                        <CardContent>
-                          <div
-                            className={cn(
-                              "text-sm font-bold tracking-tight",
-                              backtest.profitFactor >= 1
-                                ? PALETTE.positive.text
-                                : PALETTE.negative.text,
-                            )}
-                          >
-                            {Number.isFinite(backtest.profitFactor)
-                              ? backtest.profitFactor.toFixed(2)
-                              : "∞"}
-                          </div>
-                          <CardDescription className="text-[10px] text-muted-foreground">
-                            {t("dialog.bt_profit_factor")}
-                          </CardDescription>
-                        </CardContent>
-                      </Card>
-                      <Card className="flex-1 border-border border">
-                        <CardContent>
-                          <div className="text-sm font-bold tracking-tight text-rose-400">
-                            -{backtest.maxDrawdownR.toFixed(2)}R
-                          </div>
-                          <CardDescription className="text-[10px] text-muted-foreground">
-                            {t("dialog.bt_max_drawdown")}
-                          </CardDescription>
-                        </CardContent>
-                      </Card>
-                    </div>
-                    {calibration && (
-                      <div className="space-y-0.5">
-                        <div className="flex items-center justify-between">
-                          <div className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                            {t("dialog.calibrated_winrate")} (
-                            {t("dialog.grade_label")} {outlook.tier})
-                          </div>
-                          <Badge
-                            variant="outline"
-                            className={cn(
-                              "font-bold uppercase tracking-wider text-[10px] rounded-md",
-                              calibration.winRate == null
-                                ? "text-muted-foreground border-muted-foreground/30"
-                                : calibration.winRate >= 0.5
-                                  ? badgeClass(BADGE.positive)
-                                  : badgeClass(BADGE.negative),
-                            )}
-                          >
-                            {calibration.winRate == null
-                              ? t("dialog.low_sample")
-                              : `${Math.round(calibration.winRate * 100)}%`}
-                          </Badge>
-                        </div>
-                        <div className="text-xs text-muted-foreground leading-relaxed">
-                          {calibration.sufficient
-                            ? t("dialog.calib_sufficient", {
-                                count: calibration.sample,
-                              })
-                            : t("dialog.calib_insufficient", {
-                                count: calibration.sample,
-                              })}
-                          {calibration.regimeWinRate != null &&
-                            ` ${t("dialog.calib_regime", {
-                              regime: t(REGIME_LABEL_KEYS[outlook.regime]),
-                              pct: Math.round(calibration.regimeWinRate * 100),
-                            })}`}
-                        </div>
-                      </div>
-                    )}
-                  </CardContent>
-                </Card>
-              ) : (
-                <Card className="border border-amber-500/30 bg-amber-500/10">
-                  <CardContent className="space-y-1">
-                    <div className="flex items-start justify-between gap-2">
-                      <span className="flex items-center gap-1 text-xs font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">
-                        {t("dialog.bt_insufficient_badge")}
-                      </span>
-                    </div>
-                    <p className="text-xs leading-relaxed text-amber-700/90 dark:text-amber-300/90">
-                      {t("dialog.bt_insufficient")}
-                    </p>
-                  </CardContent>
-                </Card>
-              )}
-
-              {/* Fundamentals + analyst overlay (stocks only). Valuation,
-                    consensus, and the next earnings date — context, not a
-                    trigger. Hidden when Yahoo's v10 endpoint is unavailable. */}
-              {assetFundamentals && (
-                <Card className="border border-border bg-muted/50">
-                  <CardContent className="space-y-2">
-                    <div className="flex items-center justify-between">
-                      <CardTitle className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                        {t("dialog.fund_title")}
-                      </CardTitle>
-                      {typeof assetFundamentals.analystScore === "number" && (
-                        <Badge
-                          variant="outline"
-                          className={cn(
-                            "font-bold uppercase tracking-wider text-[10px] rounded-md",
-                            assetFundamentals.analystScore > 0.1
-                              ? badgeClass(BADGE.positive)
-                              : assetFundamentals.analystScore < -0.1
-                                ? badgeClass(BADGE.negative)
-                                : "text-muted-foreground border-muted-foreground/30",
-                          )}
-                        >
-                          {assetFundamentals.recommendationKey
-                            ? t(
-                                `dialog.fund_rec_${assetFundamentals.recommendationKey}`,
-                                {
-                                  defaultValue:
-                                    assetFundamentals.recommendationKey.replace(
-                                      /_/g,
-                                      " ",
-                                    ),
-                                },
-                              )
-                            : t(
-                                assetFundamentals.analystScore > 0
-                                  ? "dialog.fund_bullish"
-                                  : "dialog.fund_bearish",
-                              )}
-                        </Badge>
-                      )}
-                    </div>
-                    <div className="flex items-stretch gap-3">
-                      <Card className="flex-1 border-border border">
-                        <CardContent>
-                          <div className="text-sm font-bold tracking-tight">
-                            {typeof assetFundamentals.trailingPE === "number"
-                              ? assetFundamentals.trailingPE.toFixed(1)
-                              : "—"}
-                          </div>
-                          <CardDescription className="text-[10px] text-muted-foreground">
-                            P/E
-                          </CardDescription>
-                        </CardContent>
-                      </Card>
-                      <Card className="flex-1 border-border border">
-                        <CardContent>
-                          <div className="text-sm font-bold tracking-tight">
-                            {typeof assetFundamentals.priceToBook === "number"
-                              ? assetFundamentals.priceToBook.toFixed(1)
-                              : "—"}
-                          </div>
-                          <CardDescription className="text-[10px] text-muted-foreground">
-                            P/B
-                          </CardDescription>
-                        </CardContent>
-                      </Card>
-                      <Card className="flex-1 border-border border">
-                        <CardContent>
-                          <div className="text-sm font-bold tracking-tight">
-                            {typeof assetFundamentals.debtToEquity === "number"
-                              ? `${(assetFundamentals.debtToEquity / 100).toFixed(1)}×`
-                              : "—"}
-                          </div>
-                          <CardDescription className="text-[10px] text-muted-foreground">
-                            D/E
-                          </CardDescription>
-                        </CardContent>
-                      </Card>
-                    </div>
-                    {typeof assetFundamentals.nextEarningsMs === "number" && (
-                      <p className="text-[10px] text-muted-foreground">
-                        {t("dialog.fund_next_earnings", {
-                          date: new Date(
-                            assetFundamentals.nextEarningsMs,
-                          ).toLocaleDateString(i18n.language),
-                        })}
-                        {typeof assetFundamentals.analystCount === "number"
-                          ? ` • ${t("dialog.fund_analysts", {
-                              count: assetFundamentals.analystCount,
-                            })}`
-                          : ""}
-                      </p>
-                    )}
-                  </CardContent>
-                </Card>
-              )}
-
-              {/* Accumulation: daily OHLCV flow (US & ID stocks, crypto).
-                    No neutral gate — flow context is useful pre-signal. */}
-              {accumulation &&
-                asset &&
-                supportsAccumulation(asset.assetType) && (
-                  <Card className="border border-border bg-muted/50">
-                    <CardContent className="space-y-2">
-                      <div className="flex items-center justify-between">
-                        <CardTitle className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                          {t("dialog.accumulation")}
-                        </CardTitle>
-                        <Badge
-                          variant="outline"
-                          className={cn(
-                            "font-bold uppercase tracking-wider text-[10px] rounded-md",
-                            isNeutralFlow(accumulation.label)
-                              ? "text-muted-foreground border-muted-foreground/30"
-                              : accumulation.score > 0
-                                ? badgeClass(BADGE.positive)
-                                : badgeClass(BADGE.negative),
-                          )}
-                        >
-                          {t(
-                            ACCUMULATION_LABEL_KEYS[accumulation.label] ??
-                              "dialog.acc_label_neutral",
-                          )}
-                        </Badge>
-                      </div>
-                      <div className="flex items-stretch gap-3">
-                        <Card className="flex-1 border-border border">
-                          <CardContent>
-                            <div
-                              className={cn(
-                                "text-sm font-bold tracking-tight",
-                                accumulation.breakdown.cmf > 0
-                                  ? PALETTE.positive.text
-                                  : accumulation.breakdown.cmf < 0
-                                    ? PALETTE.negative.text
-                                    : "text-muted-foreground",
-                              )}
-                            >
-                              {`${accumulation.breakdown.cmf > 0 ? "+" : ""}${accumulation.breakdown.cmf.toFixed(2)}`}
-                            </div>
-                            <CardDescription className="text-[10px] text-muted-foreground">
-                              {t("dialog.acc_cmf")}
-                            </CardDescription>
-                          </CardContent>
-                        </Card>
-                        <Card className="flex-1 border-border border">
-                          <CardContent>
-                            <div
-                              className={cn(
-                                "text-sm font-bold tracking-tight",
-                                accumulation.breakdown.mfi > 50
-                                  ? PALETTE.positive.text
-                                  : accumulation.breakdown.mfi < 50
-                                    ? PALETTE.negative.text
-                                    : "text-muted-foreground",
-                              )}
-                            >
-                              {accumulation.breakdown.mfi.toFixed(0)}
-                            </div>
-                            <CardDescription className="text-[10px] text-muted-foreground">
-                              {t("dialog.acc_mfi")}
-                            </CardDescription>
-                          </CardContent>
-                        </Card>
-                        <Card className="flex-1 border-border border">
-                          <CardContent>
-                            <div
-                              className={cn(
-                                "text-sm font-bold tracking-tight",
-                                accumulation.breakdown.upDownVolume > 0
-                                  ? PALETTE.positive.text
-                                  : accumulation.breakdown.upDownVolume < 0
-                                    ? PALETTE.negative.text
-                                    : "text-muted-foreground",
-                              )}
-                            >
-                              {`${accumulation.breakdown.upDownVolume > 0 ? "+" : ""}${(accumulation.breakdown.upDownVolume * 100).toFixed(0)}%`}
-                            </div>
-                            <CardDescription className="text-[10px] text-muted-foreground">
-                              {t("dialog.acc_updown")}
-                            </CardDescription>
-                          </CardContent>
-                        </Card>
-                      </div>
-                      <p className="text-[10px] text-muted-foreground">
-                        {t("dialog.acc_days", {
-                          days: accumulation.daysAnalyzed,
-                        })}
-                      </p>
-                    </CardContent>
-                  </Card>
-                )}
-
-              {/* Relative strength: excess return vs the asset's OWN index
-                    (id→IHSG, us→S&P, crypto→BTC). Leadership confirms a trade. */}
-              {relativeStrength && (
-                <Card className="border border-border bg-muted/50">
-                  <CardContent className="space-y-2">
-                    <div className="flex items-center justify-between">
-                      <CardTitle className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                        {t("dialog.rs_title", {
-                          benchmark:
-                            relativeStrength.benchmark ??
-                            t("dialog.rs_benchmark"),
-                        })}
-                      </CardTitle>
+                  <Card
+                    size="sm"
+                    className="gap-1.5 ring-0 border border-amber-500/30 bg-amber-500/10 px-4 py-3"
+                  >
+                    <div>
                       <Badge
                         variant="outline"
                         className={cn(
-                          "font-bold uppercase tracking-wider text-[10px] rounded-md",
-                          relativeStrength.label === "outperform"
-                            ? badgeClass(BADGE.positive)
-                            : relativeStrength.label === "underperform"
-                              ? badgeClass(BADGE.negative)
-                              : "text-muted-foreground border-muted-foreground/30",
+                          STANDARD_BADGE_CLASS,
+                          badgeClass(BADGE.warning),
                         )}
                       >
-                        {t(`dialog.rs_${relativeStrength.label}`)}
+                        {t("dialog.suppressed_badge")}
                       </Badge>
                     </div>
-                    <div className="flex items-stretch gap-3">
-                      {(["r1w", "r1m"] as const).map((key) => {
-                        const v = relativeStrength[key];
-                        return (
-                          <Card
-                            key={key}
-                            className="flex-1 border-border border"
-                          >
-                            <CardContent>
-                              <div
-                                className={cn(
-                                  "text-sm font-bold tracking-tight",
-                                  typeof v !== "number"
-                                    ? "text-muted-foreground"
-                                    : v > 0
-                                      ? PALETTE.positive.text
-                                      : v < 0
-                                        ? PALETTE.negative.text
-                                        : "text-muted-foreground",
-                                )}
-                              >
-                                {typeof v === "number"
-                                  ? `${v > 0 ? "+" : ""}${v.toFixed(1)}%`
-                                  : "—"}
-                              </div>
-                              <CardDescription className="text-[10px] text-muted-foreground">
-                                {t(
-                                  key === "r1w"
-                                    ? "dialog.rs_1w"
-                                    : "dialog.rs_1m",
-                                )}
-                              </CardDescription>
-                            </CardContent>
-                          </Card>
-                        );
+                    <p className="text-xs leading-relaxed text-amber-700/90 dark:text-amber-300/90">
+                      {t("dialog.suppressed_note", {
+                        tier: outlook.tier,
+                        reason: t(
+                          SUPPRESSED_REASON_KEYS[
+                            outlook.suppressedReason ?? "countertrend"
+                          ],
+                        ),
                       })}
+                    </p>
+                  </Card>
+                ) : (
+                  <Card
+                    size="sm"
+                    className="flex-row flex-wrap items-center justify-between gap-2 ring-0 border border-border bg-muted/50 px-4 py-2.5 text-xs text-muted-foreground"
+                  >
+                    <span className="font-semibold text-foreground">
+                      {t("dialog.no_setup")}
+                    </span>
+                    <span>{t("dialog.no_setup_desc")}</span>
+                  </Card>
+                ))}
+            </div>
+
+            {/* 2. Per-Section Shadcn Accordion (px-4 inside Trigger/Content keeps card ring-1 unclipped on all 4 sides) */}
+            <Accordion
+              type="multiple"
+              value={openAccordions}
+              onValueChange={setOpenAccordions}
+              className="space-y-3"
+            >
+              {/* Accordion 1: Skor Pendukung & Analisis */}
+              <Card className="gap-0 ring-0 border border-border bg-muted/50 py-0">
+                <AccordionItem value="score" className="border-none">
+                  <AccordionTrigger className="items-center gap-2 px-4 py-3.5 hover:no-underline cursor-pointer">
+                    <div className="flex flex-1 items-center justify-between gap-2">
+                      <span className="text-xs font-bold uppercase tracking-wider text-foreground">
+                        {t("dialog.decision_support")}
+                      </span>
+                      {outlook.signal !== "neutral" && (
+                        <Badge
+                          variant="outline"
+                          className={cn(
+                            STANDARD_BADGE_CLASS,
+                            "tabular-nums",
+                            SIGNAL_COLORS[outlook.signal].bg,
+                            SIGNAL_COLORS[outlook.signal].text,
+                            SIGNAL_COLORS[outlook.signal].border,
+                          )}
+                        >
+                          {Math.round(outlook.strength)}% ·{" "}
+                          {t("dialog.grade_label")} {outlook.tier}
+                        </Badge>
+                      )}
                     </div>
-                  </CardContent>
+                  </AccordionTrigger>
+                  <AccordionContent className="h-auto px-4 pt-1 pb-4">
+                    <div className="space-y-3.5">
+                      <CategoryScoreChart scores={outlook.categoryScores} />
+                      <Separator />
+                      <div className="space-y-2.5">
+                        <AnalysisRow
+                          icon={TrendingUp}
+                          title={t("table.trend")}
+                          text={resolveAnalysisText(
+                            t,
+                            outlook.analysis.trend,
+                            asset?.assetType,
+                          )}
+                        />
+                        <AnalysisRow
+                          icon={Gauge}
+                          title={t("dialog.cat_momentum")}
+                          text={resolveAnalysisText(
+                            t,
+                            outlook.analysis.momentum,
+                          )}
+                        />
+                        <AnalysisRow
+                          icon={Activity}
+                          title={t("table.volume")}
+                          text={resolveAnalysisText(t, outlook.analysis.volume)}
+                        />
+                      </div>
+                    </div>
+                  </AccordionContent>
+                </AccordionItem>
+              </Card>
+
+              {/* Accordion 2: Indikator Teknikal */}
+              <Card className="gap-0 ring-0 border border-border bg-muted/50 py-0">
+                <AccordionItem value="indicators" className="border-none">
+                  <AccordionTrigger className="items-center gap-2 px-4 py-3.5 hover:no-underline cursor-pointer">
+                    <div className="flex flex-1 items-center justify-between gap-2">
+                      <span className="text-xs font-bold uppercase tracking-wider text-foreground">
+                        {t("dialog.indicators")}
+                      </span>
+                      <Badge
+                        variant="outline"
+                        className={cn(
+                          STANDARD_BADGE_CLASS,
+                          "tabular-nums",
+                          rsiBadgeClass,
+                        )}
+                      >
+                        RSI {outlook.indicators.rsi.toFixed(1)}
+                      </Badge>
+                    </div>
+                  </AccordionTrigger>
+                  <AccordionContent className="h-auto px-4 pt-1 pb-4">
+                    <div className="@container space-y-3">
+                      {/* Zone 1: Spatial Price Map (Day Range + S/R Anchors + Momentum Deltas) */}
+                      <DayRangeCard
+                        stats={chartStats}
+                        assetType={asset?.assetType}
+                        support={outlook.indicators.support}
+                        resistance={outlook.indicators.resistance}
+                        currentPrice={currentPrice}
+                        embedded
+                      />
+
+                      {/* Zone 2: Wide 2-Module Split (Trend Ladder + ADX Bar | 0-100 Oscillator Meters + Compact Strip) */}
+                      <div className="grid grid-cols-1 gap-3 @xl:grid-cols-2">
+                        {/* Left Module: Trend Alignment Ladder + ADX/DMI Tug-of-War */}
+                        <Card
+                          size="sm"
+                          className="flex flex-col gap-3 ring-0 border border-border bg-card p-4"
+                        >
+                          <div className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                            {t("dialog.ind_group_trend")}
+                          </div>
+
+                          <div className="divide-y divide-border">
+                            <EmaLadderRow
+                              label="EMA 20"
+                              ema={outlook.indicators.ema20}
+                              currentPrice={currentPrice}
+                              assetType={asset?.assetType}
+                            />
+                            <EmaLadderRow
+                              label="EMA 50"
+                              ema={outlook.indicators.ema50}
+                              currentPrice={currentPrice}
+                              assetType={asset?.assetType}
+                            />
+                            <EmaLadderRow
+                              label="EMA 200"
+                              ema={outlook.indicators.ema200}
+                              currentPrice={currentPrice}
+                              assetType={asset?.assetType}
+                            />
+                          </div>
+
+                          {(() => {
+                            const diTotal =
+                              outlook.indicators.plusDI +
+                              outlook.indicators.minusDI;
+                            const plusShare =
+                              diTotal > 0
+                                ? Math.round(
+                                    (outlook.indicators.plusDI / diTotal) * 100,
+                                  )
+                                : 50;
+                            const minusShare = 100 - plusShare;
+                            return (
+                              <div className="mt-auto space-y-2 border-t border-border pt-3 tabular-nums">
+                                <div className="flex items-baseline justify-between gap-2 text-xs">
+                                  <span className="text-[11px] text-muted-foreground">
+                                    ADX / DMI{" "}
+                                    <strong className="font-bold text-foreground">
+                                      {outlook.indicators.adx.toFixed(1)}
+                                    </strong>
+                                  </span>
+                                  <span className="text-xs font-semibold">
+                                    <span className={PALETTE.positive.text}>
+                                      +{outlook.indicators.plusDI.toFixed(0)}
+                                    </span>
+                                    <span className="mx-1 text-muted-foreground">
+                                      /
+                                    </span>
+                                    <span className={PALETTE.negative.text}>
+                                      -{outlook.indicators.minusDI.toFixed(0)}
+                                    </span>
+                                  </span>
+                                </div>
+                                <div
+                                  role="img"
+                                  aria-label={`ADX ${outlook.indicators.adx.toFixed(1)} (+DI ${outlook.indicators.plusDI.toFixed(0)}, -DI ${outlook.indicators.minusDI.toFixed(0)})`}
+                                  className="flex h-2 w-full gap-0.5 overflow-hidden rounded-full bg-zinc-400/15"
+                                >
+                                  <div
+                                    className="h-full rounded-l-full bg-emerald-400"
+                                    style={{ width: `${plusShare}%` }}
+                                  />
+                                  <div
+                                    className="h-full rounded-r-full bg-rose-400"
+                                    style={{ width: `${minusShare}%` }}
+                                  />
+                                </div>
+                              </div>
+                            );
+                          })()}
+                        </Card>
+
+                        {/* Right Module: 0-100 Oscillator Zone Meters + Compact Signals */}
+                        <Card
+                          size="sm"
+                          className="flex flex-col gap-3 ring-0 border border-border bg-card p-4"
+                        >
+                          <div className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                            {t("dialog.ind_group_momentum")}
+                          </div>
+
+                          <div className="space-y-2.5">
+                            <OscillatorMeter
+                              label="RSI (14)"
+                              valueText={outlook.indicators.rsi.toFixed(1)}
+                              pct={outlook.indicators.rsi}
+                              lowZone={30}
+                              highZone={70}
+                              status={
+                                outlook.indicators.rsi > 70
+                                  ? "overbought"
+                                  : outlook.indicators.rsi < 30
+                                    ? "oversold"
+                                    : "normal"
+                              }
+                            />
+                            <OscillatorMeter
+                              label="StochRSI"
+                              valueText={outlook.indicators.stochRSI.toFixed(1)}
+                              pct={outlook.indicators.stochRSI}
+                              lowZone={20}
+                              highZone={80}
+                              status={
+                                outlook.indicators.stochRSI > 80
+                                  ? "overbought"
+                                  : outlook.indicators.stochRSI < 20
+                                    ? "oversold"
+                                    : "normal"
+                              }
+                            />
+                            <OscillatorMeter
+                              label="BB %B"
+                              valueText={`${(outlook.indicators.bollingerBands.percentB * 100).toFixed(0)}%`}
+                              pct={
+                                outlook.indicators.bollingerBands.percentB * 100
+                              }
+                              lowZone={20}
+                              highZone={80}
+                              status={
+                                outlook.indicators.bollingerBands.percentB > 0.8
+                                  ? "overbought"
+                                  : outlook.indicators.bollingerBands.percentB <
+                                      0.2
+                                    ? "oversold"
+                                    : "normal"
+                              }
+                            />
+                          </div>
+
+                          <div className="mt-auto grid grid-cols-2 gap-x-4 gap-y-1.5 border-t border-border pt-3">
+                            <CompactStatRow
+                              label="MACD"
+                              value={outlook.indicators.macd.histogram.toFixed(
+                                2,
+                              )}
+                              status={
+                                outlook.indicators.macd.histogram > 0
+                                  ? "bullish"
+                                  : "bearish"
+                              }
+                            />
+                            <CompactStatRow
+                              label={t("dialog.obv_trend")}
+                              value={t(
+                                `dialog.obv_${outlook.indicators.obvTrend}`,
+                              )}
+                              status={
+                                outlook.indicators.obvTrend === "rising"
+                                  ? "bullish"
+                                  : outlook.indicators.obvTrend === "falling"
+                                    ? "bearish"
+                                    : "normal"
+                              }
+                            />
+                            <CompactStatRow
+                              label={t("dialog.rsi_divergence")}
+                              value={
+                                outlook.indicators.rsiDivergence === "none"
+                                  ? t("dialog.divergence_none")
+                                  : outlook.indicators.rsiDivergence ===
+                                      "bullish"
+                                    ? t("dialog.fund_bullish")
+                                    : t("dialog.fund_bearish")
+                              }
+                              status={
+                                outlook.indicators.rsiDivergence === "bullish"
+                                  ? "bullish"
+                                  : outlook.indicators.rsiDivergence ===
+                                      "bearish"
+                                    ? "bearish"
+                                    : "normal"
+                              }
+                            />
+                            <CompactStatRow
+                              label={t("dialog.volume_spike")}
+                              value={
+                                outlook.indicators.volumeSpike
+                                  ? t("common.yes")
+                                  : t("common.no")
+                              }
+                              status={
+                                outlook.indicators.volumeSpike
+                                  ? "bullish"
+                                  : "normal"
+                              }
+                            />
+                          </div>
+                        </Card>
+                      </div>
+                    </div>
+                  </AccordionContent>
+                </AccordionItem>
+              </Card>
+
+              {/* Accordion 3: Performa Historis (Backtest Edge Scorecard + Per-Tier Breakdown) */}
+              <Card className="gap-0 ring-0 border border-border bg-muted/50 py-0">
+                <AccordionItem value="backtest" className="border-none">
+                  <AccordionTrigger className="items-center gap-2 px-4 py-3.5 hover:no-underline cursor-pointer">
+                    <div className="flex flex-1 items-center justify-between gap-2">
+                      <span className="text-xs font-bold uppercase tracking-wider text-foreground">
+                        {t("dialog.bt_title")}
+                      </span>
+                      {backtestLoading ? (
+                        <Loader2
+                          className="size-3.5 animate-spin text-muted-foreground"
+                          aria-hidden="true"
+                        />
+                      ) : backtest && backtestWinRatePct !== null ? (
+                        <Badge
+                          variant="outline"
+                          className={cn(
+                            STANDARD_BADGE_CLASS,
+                            "tabular-nums",
+                            backtest.winRate >= 0.5
+                              ? badgeClass(BADGE.positive)
+                              : badgeClass(BADGE.negative),
+                          )}
+                        >
+                          WR {backtestWinRatePct}% · {backtest.trades}
+                        </Badge>
+                      ) : !backtestError ? (
+                        <Badge
+                          variant="outline"
+                          className={cn(
+                            STANDARD_BADGE_CLASS,
+                            badgeClass(BADGE.warning),
+                          )}
+                        >
+                          {t("dialog.bt_insufficient_badge")}
+                        </Badge>
+                      ) : null}
+                    </div>
+                  </AccordionTrigger>
+                  <AccordionContent className="h-auto px-4 pt-1 pb-4">
+                    <BacktestPerformancePanel
+                      backtest={backtest}
+                      backtestLoading={backtestLoading}
+                      backtestFetching={backtestFetching}
+                      backtestError={backtestError}
+                      onRetry={() => void retryBacktest()}
+                      calibration={calibration}
+                      activeTier={
+                        outlook.signal !== "neutral" ? outlook.tier : undefined
+                      }
+                      activeRegime={outlook.regime}
+                    />
+                  </AccordionContent>
+                </AccordionItem>
+              </Card>
+
+              {/* Accordion 4: Konteks Pasar (Conditional, last so async data never shifts #1-#3) */}
+              {hasContext && (
+                <Card className="gap-0 ring-0 border border-border bg-muted/50 py-0">
+                  <AccordionItem value="context" className="border-none">
+                    <AccordionTrigger className="items-center gap-2 px-4 py-3.5 hover:no-underline cursor-pointer">
+                      <div className="flex flex-1 flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-bold uppercase tracking-wider text-foreground">
+                          {t("dialog.tab_context")}
+                        </span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {macro.eventSoon && (
+                            <EventRiskBadge
+                              context={macro}
+                              withTooltip={false}
+                            />
+                          )}
+                          {earningsSoon &&
+                            assetFundamentals?.nextEarningsMs != null && (
+                              <EarningsSoonBadge
+                                nextEarningsMs={
+                                  assetFundamentals.nextEarningsMs
+                                }
+                                withTooltip={false}
+                              />
+                            )}
+                          {hasAccumulation && accumulation ? (
+                            <Badge
+                              variant="outline"
+                              className={cn(
+                                STANDARD_BADGE_CLASS,
+                                isNeutralFlow(accumulation.label)
+                                  ? badgeClass(BADGE.neutral)
+                                  : accumulation.score > 0
+                                    ? badgeClass(BADGE.positive)
+                                    : badgeClass(BADGE.negative),
+                              )}
+                            >
+                              {t(
+                                ACCUMULATION_LABEL_KEYS[accumulation.label] ??
+                                  "dialog.acc_label_neutral",
+                              )}
+                            </Badge>
+                          ) : relativeStrength ? (
+                            <Badge
+                              variant="outline"
+                              className={cn(
+                                STANDARD_BADGE_CLASS,
+                                relativeStrength.label === "outperform"
+                                  ? badgeClass(BADGE.positive)
+                                  : relativeStrength.label === "underperform"
+                                    ? badgeClass(BADGE.negative)
+                                    : badgeClass(BADGE.neutral),
+                              )}
+                            >
+                              {t(`dialog.rs_${relativeStrength.label}`)}
+                            </Badge>
+                          ) : cotMetric ? (
+                            <Badge
+                              variant="outline"
+                              className={cn(
+                                STANDARD_BADGE_CLASS,
+                                cotMetric.netPosition > 0
+                                  ? badgeClass(BADGE.positive)
+                                  : cotMetric.netPosition < 0
+                                    ? badgeClass(BADGE.negative)
+                                    : badgeClass(BADGE.neutral),
+                              )}
+                            >
+                              {t(
+                                cotMetric.netPosition > 0
+                                  ? "dialog.cot_bullish"
+                                  : cotMetric.netPosition < 0
+                                    ? "dialog.cot_bearish"
+                                    : "dialog.cot_neutral",
+                              )}
+                            </Badge>
+                          ) : null}
+                        </div>
+                      </div>
+                    </AccordionTrigger>
+                    <AccordionContent className="h-auto px-4 pt-1 pb-4">
+                      {(() => {
+                        const hasOwnershipStats = Boolean(
+                          assetFundamentals &&
+                          (assetFundamentals.shortPercentOfFloat != null ||
+                            assetFundamentals.heldPercentInstitutions != null ||
+                            assetFundamentals.insiderNetPercent6m != null ||
+                            assetFundamentals.shortRatio != null),
+                        );
+                        const hasInsiderTrades = Boolean(
+                          assetFundamentals?.recentInsiderTrades &&
+                          assetFundamentals.recentInsiderTrades.length > 0,
+                        );
+                        const isCrypto = asset?.assetType === "crypto";
+                        const isIdStock = asset?.assetType === "id-stock";
+                        const isUsStock = asset?.assetType === "us-stock";
+                        const isCommodity = asset?.assetType === "commodity";
+                        const isForex = asset?.assetType === "forex";
+
+                        const us10y = radarBySymbol.get(US10Y_SYMBOL);
+                        const dxy = radarBySymbol.get(DXY_SYMBOL);
+                        const vix = radarBySymbol.get(VIX_SYMBOL);
+                        const spx = radarBySymbol.get(US_BENCHMARK_SYMBOL);
+                        const eido = radarBySymbol.get(EIDO_SYMBOL);
+                        const lq45 = radarBySymbol.get(LQ45_SYMBOL);
+                        const ihsg = radarBySymbol.get(IDX_BENCHMARK_SYMBOL);
+
+                        const marketGridCount =
+                          (isCrypto ? 3 : 0) +
+                          (isIdStock ? 2 : 0) +
+                          (isUsStock ? 1 : 0) +
+                          (isCommodity || isForex ? 1 : 0);
+                        const assetGridCount =
+                          (isCrypto && perpMetric ? 1 : 0) +
+                          (cotMetric ? 1 : 0) +
+                          (hasFlowSection && accumulation ? 1 : 0) +
+                          (hasRelativeSection ? 1 : 0) +
+                          (assetFundamentals ? 1 : 0);
+
+                        return (
+                          <div className="@container space-y-3">
+                            {/* Tier 1 (Global - All Asset Types): Shared Macro Agenda + US 10Y Yield + CBOE VIX + Seasonality */}
+                            <GlobalMacroAgendaCard
+                              macro={macro}
+                              upcomingEvents={upcomingEvents}
+                              eventsLoading={eventsLoading}
+                              us10y={us10y}
+                              us10yLoading={radarQuotesLoading && !us10y}
+                              vix={vix}
+                              vixLoading={radarQuotesLoading && !vix}
+                            />
+
+                            {/* Tier 2 (Market & Sector): Asset-Class Macro & Positioning Grid */}
+                            {marketGridCount > 0 && (
+                              <div className="grid grid-cols-1 gap-3 @xl:grid-cols-2 @xl:[&>*:last-child:nth-child(odd)]:col-span-2">
+                                {isCrypto && (
+                                  <CryptoMajorPerpsCard
+                                    items={perpData?.items}
+                                    activeSymbol={asset?.symbol}
+                                    isLoading={perpLoading && !perpData}
+                                  />
+                                )}
+                                {isCrypto && (
+                                  <CryptoSpotLiquidityCard
+                                    btcEtf={btcEtf}
+                                    etfLoading={etfLoading}
+                                    sentiment={cryptoSentiment}
+                                    sentimentLoading={sentimentLoading}
+                                  />
+                                )}
+                                {isCrypto && (
+                                  <CryptoSentimentCycleCard
+                                    sentiment={cryptoSentiment}
+                                    sentimentLoading={sentimentLoading}
+                                    dominance={dominance}
+                                    nowMs={macro.now}
+                                  />
+                                )}
+
+                                {isIdStock && (
+                                  <IdxForeignFlowCard
+                                    eido={eido}
+                                    lq45={lq45}
+                                    ihsg={ihsg}
+                                    isLoading={radarQuotesLoading}
+                                  />
+                                )}
+                                {isIdStock && (
+                                  <IdxMacroPressureCard
+                                    idxContext={idxContext ?? null}
+                                    marketContexts={marketContexts}
+                                    nowMs={macro.now}
+                                  />
+                                )}
+
+                                {isUsStock && (
+                                  <UsMacroCard
+                                    dxy={dxy}
+                                    spx={spx}
+                                    usContext={usContext ?? null}
+                                    isLoading={radarQuotesLoading}
+                                  />
+                                )}
+
+                                {isCommodity && (
+                                  <CotOverviewCard
+                                    group="managed_money"
+                                    rows={cotCommodities}
+                                    activeSymbol={asset?.symbol}
+                                    dxy={dxy}
+                                    isLoading={cotLoading && !cotData}
+                                  />
+                                )}
+                                {isForex && (
+                                  <CotOverviewCard
+                                    group="leveraged_funds"
+                                    rows={cotForex}
+                                    activeSymbol={asset?.symbol}
+                                    dxy={dxy}
+                                    isLoading={cotLoading && !cotData}
+                                  />
+                                )}
+                              </div>
+                            )}
+
+                            {/* Tier 2 (Sector): Multi-Horizon Sector Rotation (US & ID Stocks) */}
+                            {sectorMarket && (
+                              <SectorRotationCard
+                                market={sectorMarket}
+                                activeSymbol={asset?.symbol}
+                                rows={sectorRows ?? []}
+                                isLoading={sectorLoading}
+                              />
+                            )}
+
+                            {/* Tier 3 (Asset-Specific): Unified BEI Liquidity & Execution Rules (ID Stocks) */}
+                            {isIdStock && asset && (
+                              <IdxExecutionRulesCard
+                                symbol={asset.symbol}
+                                avgDailyValue20d={macro.avgDailyValue20d}
+                              />
+                            )}
+
+                            {/* Tier 3 (Asset-Specific): Derivatives, COT, Flow, Relative Strength & Fundamentals */}
+                            {assetGridCount > 0 && (
+                              <div className="grid grid-cols-1 gap-3 @xl:grid-cols-2 @xl:[&>*:last-child:nth-child(odd)]:col-span-2">
+                                {isCrypto && perpMetric && (
+                                  <PerpDerivativesCard
+                                    metric={perpMetric}
+                                    embedded
+                                  />
+                                )}
+                                {cotMetric && (
+                                  <CotPositionCard
+                                    metric={cotMetric}
+                                    embedded
+                                  />
+                                )}
+
+                                {hasFlowSection && accumulation && (
+                                  <Card
+                                    size="sm"
+                                    className="flex h-full flex-col gap-3 ring-0 border border-border bg-card p-3.5"
+                                  >
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                      <span className="truncate text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                                        {t("dialog.accumulation")}
+                                      </span>
+                                      <Badge
+                                        variant="outline"
+                                        className={cn(
+                                          STANDARD_BADGE_CLASS,
+                                          isNeutralFlow(accumulation.label)
+                                            ? badgeClass(BADGE.neutral)
+                                            : accumulation.score > 0
+                                              ? badgeClass(BADGE.positive)
+                                              : badgeClass(BADGE.negative),
+                                        )}
+                                      >
+                                        {t(
+                                          ACCUMULATION_LABEL_KEYS[
+                                            accumulation.label
+                                          ] ?? "dialog.acc_label_neutral",
+                                        )}
+                                      </Badge>
+                                    </div>
+
+                                    <div className="space-y-3">
+                                      <div className="space-y-1">
+                                        <div
+                                          role="img"
+                                          aria-label={`${t("dialog.accumulation")}: ${t(
+                                            ACCUMULATION_LABEL_KEYS[
+                                              accumulation.label
+                                            ] ?? "dialog.acc_label_neutral",
+                                          )}`}
+                                          className="relative flex h-2.5 items-center"
+                                        >
+                                          <div className="relative h-2 w-full rounded-full bg-zinc-400/15">
+                                            <span
+                                              aria-hidden="true"
+                                              className="absolute -inset-y-0.5 left-1/2 w-px bg-zinc-400/40"
+                                            />
+                                            {accumulation.score !== 0 && (
+                                              <span
+                                                aria-hidden="true"
+                                                className={cn(
+                                                  "absolute inset-y-0",
+                                                  accumulation.score > 0
+                                                    ? "left-1/2 rounded-r-full bg-emerald-400"
+                                                    : "right-1/2 rounded-l-full bg-rose-400",
+                                                )}
+                                                style={{
+                                                  width: `${Math.max(4, Math.min(50, Math.abs(accumulation.score) * 50))}%`,
+                                                }}
+                                              />
+                                            )}
+                                          </div>
+                                        </div>
+                                        <div className="flex justify-between text-[10px] text-muted-foreground">
+                                          <span>
+                                            {t("dialog.acc_label_distribution")}
+                                          </span>
+                                          <span>
+                                            {t("dialog.acc_label_accumulation")}
+                                          </span>
+                                        </div>
+                                      </div>
+
+                                      <div className="grid grid-cols-3 gap-1.5">
+                                        <QuadrantStatChip
+                                          label={t("dialog.acc_cmf")}
+                                          value={`${accumulation.breakdown.cmf > 0 ? "+" : ""}${accumulation.breakdown.cmf.toFixed(2)}`}
+                                          valueClass={
+                                            accumulation.breakdown.cmf > 0
+                                              ? PALETTE.positive.text
+                                              : accumulation.breakdown.cmf < 0
+                                                ? PALETTE.negative.text
+                                                : "text-muted-foreground"
+                                          }
+                                        />
+                                        <QuadrantStatChip
+                                          label={t("dialog.acc_mfi")}
+                                          value={accumulation.breakdown.mfi.toFixed(
+                                            0,
+                                          )}
+                                          valueClass={
+                                            accumulation.breakdown.mfi > 50
+                                              ? PALETTE.positive.text
+                                              : accumulation.breakdown.mfi < 50
+                                                ? PALETTE.negative.text
+                                                : "text-muted-foreground"
+                                          }
+                                        />
+                                        <QuadrantStatChip
+                                          label={t("dialog.acc_updown")}
+                                          value={`${accumulation.breakdown.upDownVolume > 0 ? "+" : ""}${(accumulation.breakdown.upDownVolume * 100).toFixed(0)}%`}
+                                          valueClass={
+                                            accumulation.breakdown
+                                              .upDownVolume > 0
+                                              ? PALETTE.positive.text
+                                              : accumulation.breakdown
+                                                    .upDownVolume < 0
+                                                ? PALETTE.negative.text
+                                                : "text-muted-foreground"
+                                          }
+                                        />
+                                      </div>
+                                    </div>
+
+                                    <CardSourceFooter>
+                                      {t("intelligence.source_yahoo_ohlcv", {
+                                        days: accumulation.daysAnalyzed,
+                                      })}
+                                    </CardSourceFooter>
+                                  </Card>
+                                )}
+
+                                {hasRelativeSection && (
+                                  <Card
+                                    size="sm"
+                                    className="flex h-full flex-col gap-3 ring-0 border border-border bg-card p-3.5"
+                                  >
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                      <span className="truncate text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                                        {relativeStrength
+                                          ? t("dialog.rs_title", {
+                                              benchmark:
+                                                relativeStrength.benchmark ??
+                                                t("dialog.rs_benchmark"),
+                                            })
+                                          : benchmarkNarrative?.title}
+                                      </span>
+                                      {relativeStrength && (
+                                        <Badge
+                                          variant="outline"
+                                          className={cn(
+                                            STANDARD_BADGE_CLASS,
+                                            relativeStrength.label ===
+                                              "outperform"
+                                              ? badgeClass(BADGE.positive)
+                                              : relativeStrength.label ===
+                                                  "underperform"
+                                                ? badgeClass(BADGE.negative)
+                                                : badgeClass(BADGE.neutral),
+                                          )}
+                                        >
+                                          {t(
+                                            `dialog.rs_${relativeStrength.label}`,
+                                          )}
+                                        </Badge>
+                                      )}
+                                    </div>
+
+                                    {relativeStrength && (
+                                      <div className="grid grid-cols-2 gap-2 tabular-nums">
+                                        {(["r1w", "r1m"] as const).map(
+                                          (key) => {
+                                            const v = relativeStrength[key];
+                                            const hasVal =
+                                              typeof v === "number";
+                                            const barWidth =
+                                              hasVal && v !== 0
+                                                ? Math.max(
+                                                    5,
+                                                    Math.min(
+                                                      50,
+                                                      (Math.abs(v) / 20) * 50,
+                                                    ),
+                                                  )
+                                                : 0;
+                                            return (
+                                              <div
+                                                key={key}
+                                                className="space-y-2 rounded-lg border border-border bg-muted/50 px-2.5 py-2"
+                                              >
+                                                <div className="truncate text-[11px] font-medium text-muted-foreground">
+                                                  {t(
+                                                    key === "r1w"
+                                                      ? "dialog.rs_1w"
+                                                      : "dialog.rs_1m",
+                                                  )}
+                                                </div>
+                                                <div
+                                                  className={cn(
+                                                    "text-base font-bold leading-none tracking-tight",
+                                                    !hasVal
+                                                      ? "text-muted-foreground"
+                                                      : v > 0
+                                                        ? PALETTE.positive.text
+                                                        : v < 0
+                                                          ? PALETTE.negative
+                                                              .text
+                                                          : "text-muted-foreground",
+                                                  )}
+                                                >
+                                                  {hasVal
+                                                    ? `${v > 0 ? "+" : ""}${v.toFixed(1)}%`
+                                                    : "-"}
+                                                </div>
+                                                <div
+                                                  aria-hidden="true"
+                                                  className="relative h-2 w-full rounded-full bg-zinc-400/15"
+                                                >
+                                                  <span className="absolute inset-y-0 left-1/2 w-px bg-zinc-400/40" />
+                                                  {hasVal && barWidth > 0 && (
+                                                    <span
+                                                      className={cn(
+                                                        "absolute inset-y-0",
+                                                        v > 0
+                                                          ? "left-1/2 rounded-r-full bg-emerald-400"
+                                                          : "right-1/2 rounded-l-full bg-rose-400",
+                                                      )}
+                                                      style={{
+                                                        width: `${barWidth}%`,
+                                                      }}
+                                                    />
+                                                  )}
+                                                </div>
+                                              </div>
+                                            );
+                                          },
+                                        )}
+                                      </div>
+                                    )}
+
+                                    {benchmarkNarrative && (
+                                      <p className="text-[11px] leading-relaxed text-muted-foreground">
+                                        {benchmarkNarrative.text}
+                                      </p>
+                                    )}
+                                    <CardSourceFooter>
+                                      {t("intelligence.source_yahoo_benchmark", {
+                                        benchmark:
+                                          relativeStrength?.benchmark ??
+                                          t("dialog.rs_benchmark"),
+                                      })}
+                                    </CardSourceFooter>
+                                  </Card>
+                                )}
+
+                                {assetFundamentals && (
+                                  <Card
+                                    size="sm"
+                                    className="flex h-full flex-col gap-3 ring-0 border border-border bg-card p-3.5"
+                                  >
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                      <span className="truncate text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                                        {t("dialog.fund_title")}
+                                      </span>
+                                      <div className="flex flex-wrap items-center gap-1">
+                                        {typeof assetFundamentals.analystScore ===
+                                          "number" && (
+                                          <Badge
+                                            variant="outline"
+                                            className={cn(
+                                              STANDARD_BADGE_CLASS,
+                                              assetFundamentals.analystScore >
+                                                0.1
+                                                ? badgeClass(BADGE.positive)
+                                                : assetFundamentals.analystScore <
+                                                    -0.1
+                                                  ? badgeClass(BADGE.negative)
+                                                  : badgeClass(BADGE.neutral),
+                                            )}
+                                          >
+                                            {assetFundamentals.recommendationKey
+                                              ? t(
+                                                  `dialog.fund_rec_${assetFundamentals.recommendationKey}`,
+                                                  {
+                                                    defaultValue:
+                                                      assetFundamentals.recommendationKey.replace(
+                                                        /_/g,
+                                                        " ",
+                                                      ),
+                                                  },
+                                                )
+                                              : t(
+                                                  assetFundamentals.analystScore >
+                                                    0
+                                                    ? "dialog.fund_bullish"
+                                                    : "dialog.fund_bearish",
+                                                )}
+                                          </Badge>
+                                        )}
+                                        {earningsSoon &&
+                                          assetFundamentals.nextEarningsMs !=
+                                            null && (
+                                            <EarningsSoonBadge
+                                              nextEarningsMs={
+                                                assetFundamentals.nextEarningsMs
+                                              }
+                                            />
+                                          )}
+                                      </div>
+                                    </div>
+
+                                    <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                                      <QuadrantStatChip
+                                        label="P/E"
+                                        value={
+                                          typeof assetFundamentals.trailingPE ===
+                                          "number"
+                                            ? assetFundamentals.trailingPE.toFixed(
+                                                1,
+                                              )
+                                            : "-"
+                                        }
+                                      />
+                                      <QuadrantStatChip
+                                        label="P/B"
+                                        value={
+                                          typeof assetFundamentals.priceToBook ===
+                                          "number"
+                                            ? assetFundamentals.priceToBook.toFixed(
+                                                1,
+                                              )
+                                            : "-"
+                                        }
+                                      />
+                                      <QuadrantStatChip
+                                        label="D/E"
+                                        value={
+                                          typeof assetFundamentals.debtToEquity ===
+                                          "number"
+                                            ? `${(assetFundamentals.debtToEquity / 100).toFixed(1)}x`
+                                            : "-"
+                                        }
+                                      />
+                                      {hasOwnershipStats && (
+                                        <>
+                                          <QuadrantStatChip
+                                            label={t("dialog.fund_short_float")}
+                                            value={
+                                              typeof assetFundamentals.shortPercentOfFloat ===
+                                              "number"
+                                                ? `${(assetFundamentals.shortPercentOfFloat * 100).toFixed(1)}%`
+                                                : "-"
+                                            }
+                                            valueClass={
+                                              typeof assetFundamentals.shortPercentOfFloat ===
+                                                "number" &&
+                                              assetFundamentals.shortPercentOfFloat >=
+                                                0.1
+                                                ? PALETTE.warning.text
+                                                : undefined
+                                            }
+                                          />
+                                          <QuadrantStatChip
+                                            label={t(
+                                              "dialog.fund_institutions",
+                                            )}
+                                            value={
+                                              typeof assetFundamentals.heldPercentInstitutions ===
+                                              "number"
+                                                ? `${(assetFundamentals.heldPercentInstitutions * 100).toFixed(0)}%`
+                                                : "-"
+                                            }
+                                          />
+                                          <QuadrantStatChip
+                                            label={
+                                              assetFundamentals.insiderNetPercent6m !=
+                                              null
+                                                ? t(
+                                                    "dialog.fund_insider_net_6m",
+                                                  )
+                                                : t("dialog.fund_short_ratio")
+                                            }
+                                            value={
+                                              typeof assetFundamentals.insiderNetPercent6m ===
+                                              "number"
+                                                ? `${assetFundamentals.insiderNetPercent6m >= 0 ? "+" : ""}${(assetFundamentals.insiderNetPercent6m * 100).toFixed(1)}%`
+                                                : typeof assetFundamentals.shortRatio ===
+                                                    "number"
+                                                  ? t(
+                                                      "intelligence.ratio_days",
+                                                      {
+                                                        value:
+                                                          assetFundamentals.shortRatio.toFixed(
+                                                            1,
+                                                          ),
+                                                      },
+                                                    )
+                                                  : "-"
+                                            }
+                                            valueClass={
+                                              typeof assetFundamentals.insiderNetPercent6m ===
+                                              "number"
+                                                ? assetFundamentals.insiderNetPercent6m >
+                                                  0
+                                                  ? PALETTE.positive.text
+                                                  : assetFundamentals.insiderNetPercent6m <
+                                                      0
+                                                    ? PALETTE.negative.text
+                                                    : "text-muted-foreground"
+                                                : undefined
+                                            }
+                                          />
+                                        </>
+                                      )}
+                                    </div>
+
+                                    {typeof assetFundamentals.nextEarningsMs ===
+                                      "number" && (
+                                      <p className="text-[11px] tabular-nums text-muted-foreground">
+                                        {t("dialog.fund_next_earnings", {
+                                          date: new Date(
+                                            assetFundamentals.nextEarningsMs,
+                                          ).toLocaleDateString(i18n.language),
+                                        })}
+                                        {typeof assetFundamentals.analystCount ===
+                                        "number"
+                                          ? ` · ${t("dialog.fund_analysts", {
+                                              count:
+                                                assetFundamentals.analystCount,
+                                            })}`
+                                          : ""}
+                                      </p>
+                                    )}
+                                    <CardSourceFooter>
+                                      {t("intelligence.source_yahoo_fundamentals")}
+                                    </CardSourceFooter>
+                                  </Card>
+                                )}
+                              </div>
+                            )}
+
+                            {/* Tier 3 (Asset-Specific): Recent Insider Trades Banner (US Stocks) */}
+                            {hasInsiderTrades &&
+                              assetFundamentals?.recentInsiderTrades && (
+                                <Card
+                                  size="sm"
+                                  className="gap-3 ring-0 border border-border bg-card p-3.5"
+                                >
+                                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                                    <span className="font-bold uppercase tracking-wider text-muted-foreground">
+                                      {t("dialog.fund_insider_recent")}
+                                    </span>
+                                    {assetFundamentals.insiderBuyCount6m !=
+                                      null &&
+                                      assetFundamentals.insiderSellCount6m !=
+                                        null && (
+                                        <span className="font-medium tabular-nums text-muted-foreground">
+                                          {t("dialog.fund_insider_counts", {
+                                            buys: assetFundamentals.insiderBuyCount6m,
+                                            sells:
+                                              assetFundamentals.insiderSellCount6m,
+                                          })}
+                                        </span>
+                                      )}
+                                  </div>
+                                  <div className="grid grid-cols-1 gap-2 @lg:grid-cols-3">
+                                    {assetFundamentals.recentInsiderTrades.map(
+                                      (trade, idx) => (
+                                        <div
+                                          key={`${trade.filerName}-${trade.date ?? idx}`}
+                                          className="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/50 px-3 py-2 text-xs"
+                                        >
+                                          <span className="min-w-0 truncate font-medium text-foreground">
+                                            {trade.filerName}
+                                          </span>
+                                          <span
+                                            className={cn(
+                                              "shrink-0 font-semibold tabular-nums",
+                                              trade.side === "buy"
+                                                ? PALETTE.positive.text
+                                                : PALETTE.negative.text,
+                                            )}
+                                          >
+                                            {t(
+                                              trade.side === "buy"
+                                                ? "dialog.fund_insider_buy"
+                                                : "dialog.fund_insider_sell",
+                                            )}
+                                            {trade.valueUsd != null
+                                              ? ` ${new Intl.NumberFormat(
+                                                  i18n.language,
+                                                  {
+                                                    style: "currency",
+                                                    currency: "USD",
+                                                    currencyDisplay:
+                                                      "narrowSymbol",
+                                                    notation: "compact",
+                                                    maximumFractionDigits: 1,
+                                                  },
+                                                ).format(trade.valueUsd)}`
+                                              : ""}
+                                          </span>
+                                        </div>
+                                      ),
+                                    )}
+                                  </div>
+                                  <CardSourceFooter>
+                                    {t("intelligence.source_yahoo_sec")}
+                                  </CardSourceFooter>
+                                </Card>
+                              )}
+                          </div>
+                        );
+                      })()}
+                    </AccordionContent>
+                  </AccordionItem>
                 </Card>
               )}
-
-              {/* Market context vs the leading benchmark for the asset's
-                    class (BTC for crypto, IHSG for ID stocks, S&P 500 for US
-                    stocks). One conditional unit keyed off the asset type. */}
-              {outlook.signal !== "neutral" &&
-                (asset?.assetType === "crypto" && marketContext ? (
-                  <Card className="border border-border bg-muted/50">
-                    <CardContent className="space-y-1">
-                      <CardTitle className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                        {t("dialog.crypto_context")}
-                      </CardTitle>
-                      <CardDescription className="text-xs text-muted-foreground leading-relaxed">
-                        {t("dialog.crypto_context_desc", {
-                          riskState: t(
-                            marketContext.riskState === "risk_off"
-                              ? "dialog.crypto_risk_off"
-                              : marketContext.riskState === "risk_on"
-                                ? "dialog.crypto_risk_on"
-                                : "dialog.crypto_risk_neutral",
-                          ),
-                          score: marketContext.btcDirectionScore.toFixed(2),
-                          flow: t(
-                            marketContext.riskState === "risk_off"
-                              ? "dialog.crypto_flow_risk_off"
-                              : "dialog.crypto_flow_risk_on",
-                          ),
-                          signal: t(SIGNAL_LABEL_KEYS[outlook.signal]),
-                          alignment: t(
-                            fightsBenchmark(
-                              outlook.signal,
-                              marketContext.riskState,
-                            )
-                              ? "dialog.crypto_fighting"
-                              : "dialog.crypto_aligned",
-                          ),
-                        })}
-                      </CardDescription>
-                    </CardContent>
-                  </Card>
-                ) : asset?.assetType === "id-stock" && idxContext ? (
-                  <Card className="border border-border bg-muted/50">
-                    <CardContent className="space-y-1">
-                      <CardTitle className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                        {t("dialog.idx_context")}
-                      </CardTitle>
-                      <CardDescription className="text-xs text-muted-foreground leading-relaxed">
-                        {t("dialog.idx_context_desc", {
-                          riskState: t(
-                            idxContext.riskState === "risk_off"
-                              ? "dialog.idx_risk_off"
-                              : idxContext.riskState === "risk_on"
-                                ? "dialog.idx_risk_on"
-                                : "dialog.idx_risk_neutral",
-                          ),
-                          score: idxContext.ihsgDirectionScore.toFixed(2),
-                          rupiahTrend: t(
-                            idxContext.usdIdrTrend === "bullish"
-                              ? "dialog.idx_rupiah_weakening"
-                              : idxContext.usdIdrTrend === "bearish"
-                                ? "dialog.idx_rupiah_strengthening"
-                                : "dialog.idx_rupiah_stable",
-                          ),
-                          signal: t(SIGNAL_LABEL_KEYS[outlook.signal]),
-                          alignment: t(
-                            fightsBenchmark(
-                              outlook.signal,
-                              idxContext.riskState,
-                            )
-                              ? "dialog.idx_fighting"
-                              : "dialog.idx_aligned",
-                          ),
-                        })}
-                      </CardDescription>
-                    </CardContent>
-                  </Card>
-                ) : asset?.assetType === "us-stock" && usContext ? (
-                  <Card className="border border-border bg-muted/50">
-                    <CardContent className="space-y-1">
-                      <CardTitle className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                        {t("dialog.us_context")}
-                      </CardTitle>
-                      <CardDescription className="text-xs text-muted-foreground leading-relaxed">
-                        {t("dialog.us_context_desc", {
-                          riskState: t(
-                            usContext.riskState === "risk_off"
-                              ? "dialog.us_risk_off"
-                              : usContext.riskState === "risk_on"
-                                ? "dialog.us_risk_on"
-                                : "dialog.us_risk_neutral",
-                          ),
-                          score: usContext.spxDirectionScore.toFixed(2),
-                          vix:
-                            typeof usContext.vixLevel === "number"
-                              ? `, VIX ${usContext.vixLevel.toFixed(1)}`
-                              : "",
-                          signal: t(SIGNAL_LABEL_KEYS[outlook.signal]),
-                          alignment: t(
-                            fightsBenchmark(outlook.signal, usContext.riskState)
-                              ? "dialog.us_fighting"
-                              : "dialog.us_aligned",
-                          ),
-                        })}
-                      </CardDescription>
-                    </CardContent>
-                  </Card>
-                ) : null)}
-
-              {/* Macro agenda, seasonality and flow references: context only, shown with or without a signal. */}
-              <MacroContextCard context={macro} />
-            </div>
-
-            <Separator />
-
-            {/* Technical Indicators */}
-            <div className="space-y-4">
-              <div className="flex items-center gap-2 mb-4">
-                <Activity className="h-4 w-4 text-primary" />
-                <h3 className="text-sm font-semibold">
-                  {t("dialog.indicators")}
-                </h3>
-              </div>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                <IndicatorItem
-                  label="RSI (14)"
-                  value={outlook.indicators.rsi.toFixed(1)}
-                  status={
-                    outlook.indicators.rsi > 70
-                      ? "overbought"
-                      : outlook.indicators.rsi < 30
-                        ? "oversold"
-                        : "normal"
-                  }
-                />
-                <IndicatorItem
-                  label="EMA 20"
-                  value={formatPrice(
-                    outlook.indicators.ema20,
-                    asset?.assetType,
-                  )}
-                />
-                <IndicatorItem
-                  label="EMA 50"
-                  value={formatPrice(
-                    outlook.indicators.ema50,
-                    asset?.assetType,
-                  )}
-                />
-                <IndicatorItem
-                  label="EMA 200"
-                  value={formatPrice(
-                    outlook.indicators.ema200,
-                    asset?.assetType,
-                  )}
-                />
-                <IndicatorItem
-                  label="MACD"
-                  value={outlook.indicators.macd.histogram.toFixed(2)}
-                  status={
-                    outlook.indicators.macd.histogram > 0
-                      ? "bullish"
-                      : "bearish"
-                  }
-                />
-                <IndicatorItem
-                  label="ADX"
-                  value={outlook.indicators.adx.toFixed(1)}
-                  status={
-                    outlook.indicators.adx > 25
-                      ? "bullish"
-                      : outlook.indicators.adx < 20
-                        ? "bearish"
-                        : "normal"
-                  }
-                />
-                <IndicatorItem
-                  label="DMI +DI/-DI"
-                  value={`${outlook.indicators.plusDI.toFixed(1)} / ${outlook.indicators.minusDI.toFixed(1)}`}
-                  status={
-                    outlook.indicators.plusDI > outlook.indicators.minusDI
-                      ? "bullish"
-                      : outlook.indicators.plusDI < outlook.indicators.minusDI
-                        ? "bearish"
-                        : "normal"
-                  }
-                />
-                <IndicatorItem
-                  label="ATR"
-                  value={formatPrice(outlook.indicators.atr, asset?.assetType)}
-                />
-                <IndicatorItem
-                  label="StochRSI"
-                  value={outlook.indicators.stochRSI.toFixed(1)}
-                  status={
-                    outlook.indicators.stochRSI > 80
-                      ? "overbought"
-                      : outlook.indicators.stochRSI < 20
-                        ? "oversold"
-                        : "normal"
-                  }
-                />
-                <IndicatorItem
-                  label="BB %B"
-                  value={`${(outlook.indicators.bollingerBands.percentB * 100).toFixed(0)}%`}
-                  status={
-                    outlook.indicators.bollingerBands.percentB > 0.8
-                      ? "overbought"
-                      : outlook.indicators.bollingerBands.percentB < 0.2
-                        ? "oversold"
-                        : "normal"
-                  }
-                />
-                <IndicatorItem
-                  label={t("dialog.support")}
-                  value={formatPrice(
-                    outlook.indicators.support,
-                    asset?.assetType,
-                  )}
-                />
-                <IndicatorItem
-                  label={t("dialog.resistance")}
-                  value={formatPrice(
-                    outlook.indicators.resistance,
-                    asset?.assetType,
-                  )}
-                />
-                <IndicatorItem
-                  label={t("dialog.obv_trend")}
-                  value={t(`dialog.obv_${outlook.indicators.obvTrend}`)}
-                  status={
-                    outlook.indicators.obvTrend === "rising"
-                      ? "bullish"
-                      : outlook.indicators.obvTrend === "falling"
-                        ? "bearish"
-                        : "normal"
-                  }
-                />
-                <IndicatorItem
-                  label={t("dialog.volume_spike")}
-                  value={
-                    outlook.indicators.volumeSpike
-                      ? t("common.yes")
-                      : t("common.no")
-                  }
-                  status={outlook.indicators.volumeSpike ? "bullish" : "normal"}
-                />
-                <IndicatorItem
-                  label={t("dialog.rsi_divergence")}
-                  value={
-                    outlook.indicators.rsiDivergence === "none"
-                      ? t("dialog.divergence_none")
-                      : outlook.indicators.rsiDivergence === "bullish"
-                        ? t("dialog.fund_bullish")
-                        : t("dialog.fund_bearish")
-                  }
-                  status={
-                    outlook.indicators.rsiDivergence === "bullish"
-                      ? "bullish"
-                      : outlook.indicators.rsiDivergence === "bearish"
-                        ? "bearish"
-                        : "normal"
-                  }
-                />
-                <IndicatorItem
-                  label="Fib 0.618"
-                  value={formatPrice(
-                    outlook.indicators.fibLevels[0.618],
-                    asset?.assetType,
-                  )}
-                />
-                <IndicatorItem
-                  label={t("dialog.swing_high")}
-                  value={formatPrice(
-                    outlook.indicators.recentSwingHigh,
-                    asset?.assetType,
-                  )}
-                />
-                <IndicatorItem
-                  label={t("dialog.swing_low")}
-                  value={formatPrice(
-                    outlook.indicators.recentSwingLow,
-                    asset?.assetType,
-                  )}
-                />
-              </div>
-            </div>
-
-            <Separator />
-
-            {/* Analysis */}
-            <div className="space-y-4">
-              <div className="flex items-center gap-2 mb-4">
-                <BarChart3 className="h-4 w-4 text-primary" />
-                <h3 className="text-sm font-semibold">
-                  {t("dialog.analysis")}
-                </h3>
-              </div>
-              <div className="space-y-4">
-                <AnalysisItem
-                  icon={TrendingUp}
-                  title={t("table.trend")}
-                  text={resolveAnalysisText(t, outlook.analysis.trend)}
-                />
-                <AnalysisItem
-                  icon={Activity}
-                  title={t("table.volume")}
-                  text={resolveAnalysisText(t, outlook.analysis.volume)}
-                />
-                <AnalysisItem
-                  icon={Gauge}
-                  title={t("dialog.cat_momentum")}
-                  text={resolveAnalysisText(t, outlook.analysis.momentum)}
-                />
-              </div>
-            </div>
-          </>
+            </Accordion>
+          </div>
         ) : (
           <Empty>
             <EmptyHeader>
@@ -1487,7 +2074,7 @@ function AssetDetailDialogContent({
   );
 }
 
-function AnalysisItem({
+function AnalysisRow({
   icon: Icon,
   title,
   text,
@@ -1497,40 +2084,160 @@ function AnalysisItem({
   text: string;
 }) {
   return (
-    <div className="flex gap-3">
-      <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-muted">
-        <Icon className="h-3.5 w-3.5 text-muted-foreground" />
+    <div className="flex gap-2.5">
+      <div className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-lg border border-border bg-card">
+        <Icon className="size-3 text-muted-foreground" aria-hidden="true" />
       </div>
-      <div>
-        <div className="text-xs font-semibold mb-0.5">{title}</div>
-        <p className="text-xs text-muted-foreground leading-relaxed">{text}</p>
+      <div className="min-w-0">
+        <div className="text-[11px] font-semibold text-foreground">{title}</div>
+        <p className="text-[11px] leading-relaxed text-muted-foreground">
+          {text}
+        </p>
       </div>
     </div>
   );
 }
 
-function IndicatorItem({
+function QuadrantStatChip({
   label,
   value,
-  status,
+  valueClass,
 }: {
   label: string;
   value: string;
-  status?: string;
+  valueClass?: string;
 }) {
   return (
-    <Card className="border border-border bg-muted/50 overflow-hidden">
-      <CardContent>
-        <div className="text-[10px] text-muted-foreground">{label}</div>
-        <div
+    <div className="min-w-0 rounded-lg border border-border bg-muted/50 px-2.5 py-2">
+      <div className="truncate text-[11px] font-medium text-muted-foreground">
+        {label}
+      </div>
+      <div
+        className={cn(
+          "mt-0.5 truncate text-sm font-bold tracking-tight tabular-nums",
+          valueClass ?? "text-foreground",
+        )}
+      >
+        {value}
+      </div>
+    </div>
+  );
+}
+
+function EmaLadderRow({
+  label,
+  ema,
+  currentPrice,
+  assetType,
+}: {
+  label: string;
+  ema: number;
+  currentPrice: number;
+  assetType?: AssetType;
+}) {
+  const above = currentPrice >= ema;
+  const distPct =
+    currentPrice > 0 && ema > 0 ? ((currentPrice - ema) / ema) * 100 : null;
+  return (
+    <div className="flex items-center justify-between gap-2 py-2 first:pt-0 last:pb-0 text-xs tabular-nums">
+      <span className="text-[11px] font-medium text-muted-foreground">
+        {label}
+      </span>
+      <span className="flex items-baseline gap-1.5 text-right">
+        <span
           className={cn(
-            "text-xs font-semibold",
-            INDICATOR_STATUS_COLORS[(status ?? "normal") as IndicatorStatus],
+            "font-semibold",
+            above ? PALETTE.positive.text : PALETTE.negative.text,
           )}
         >
-          {value}
+          {above ? "▲" : "▼"} {formatPrice(ema, assetType)}
+        </span>
+        {distPct !== null && (
+          <span className="text-[11px] text-muted-foreground">
+            ({distPct > 0 ? "+" : ""}
+            {distPct.toFixed(1)}%)
+          </span>
+        )}
+      </span>
+    </div>
+  );
+}
+
+function OscillatorMeter({
+  label,
+  valueText,
+  pct,
+  lowZone,
+  highZone,
+  status,
+}: {
+  label: string;
+  valueText: string;
+  pct: number;
+  lowZone: number;
+  highZone: number;
+  status: IndicatorStatus;
+}) {
+  const clamped = Math.max(3, Math.min(97, Number.isFinite(pct) ? pct : 50));
+  return (
+    <div className="space-y-1.5 tabular-nums">
+      <div className="flex items-baseline justify-between gap-2 text-xs">
+        <span className="text-[11px] font-medium text-muted-foreground">
+          {label}
+        </span>
+        <span className={cn("font-bold", INDICATOR_STATUS_COLORS[status])}>
+          {valueText}
+        </span>
+      </div>
+      <div
+        role="img"
+        aria-label={`${label}: ${valueText}`}
+        className="relative flex h-3.5 items-center"
+      >
+        <div className="relative h-2 w-full rounded-full bg-zinc-400/15">
+          <span
+            aria-hidden="true"
+            className="absolute inset-y-0 left-0 rounded-l-full bg-emerald-400"
+            style={{ width: `${lowZone}%` }}
+          />
+          <span
+            aria-hidden="true"
+            className="absolute inset-y-0 right-0 rounded-r-full bg-rose-400"
+            style={{ width: `${100 - highZone}%` }}
+          />
+          <span
+            aria-hidden="true"
+            className="absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-foreground ring-2 ring-card"
+            style={{ left: `${clamped}%` }}
+          />
         </div>
-      </CardContent>
-    </Card>
+      </div>
+    </div>
+  );
+}
+
+function CompactStatRow({
+  label,
+  value,
+  status = "normal",
+}: {
+  label: string;
+  value: string;
+  status?: IndicatorStatus;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-2 text-xs tabular-nums">
+      <span className="truncate text-[11px] text-muted-foreground">
+        {label}
+      </span>
+      <span
+        className={cn(
+          "shrink-0 font-semibold text-right",
+          INDICATOR_STATUS_COLORS[status],
+        )}
+      >
+        {value}
+      </span>
+    </div>
   );
 }

@@ -44,12 +44,14 @@ export function ValidatePasswordDialog({
       }}
     >
       <DialogTrigger asChild>{trigger}</DialogTrigger>
-      <ValidatePasswordDialogContent
-        onSuccess={onSuccess}
-        onClose={() => setOpen(false)}
-        isValidating={isValidating}
-        setIsValidating={setIsValidating}
-      />
+      {open && (
+        <ValidatePasswordDialogContent
+          onSuccess={onSuccess}
+          onClose={() => setOpen(false)}
+          isValidating={isValidating}
+          setIsValidating={setIsValidating}
+        />
+      )}
     </Dialog>
   );
 }
@@ -84,9 +86,9 @@ function ValidatePasswordDialogContent({
 
     setIsValidating(true);
     try {
-      const { error } = await signIn(user.email, data.password);
+      const result = await signIn(user.email, data.password);
 
-      if (error) {
+      if (result.error || result.data.user?.id !== user.id) {
         form.setError("password", {
           type: "manual",
           message: "auth.login_failed",
@@ -138,9 +140,9 @@ function ValidatePasswordDialogContent({
                   type="button"
                   variant="ghost"
                   size="icon"
+                  aria-label={t(showPassword ? "common.actions.hide" : "common.actions.show")}
                   onClick={() => setShowPassword(!showPassword)}
                   className="absolute right-0 top-0 h-full w-9 text-muted-foreground/60 hover:text-foreground hover:bg-transparent transition-colors cursor-pointer"
-                  tabIndex={-1}
                 >
                   {showPassword ? (
                     <EyeOff className="h-4 w-4" />

@@ -23,7 +23,7 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { useDebounce } from "@/hooks/use-debounce";
-import { useJournalAssets } from "@/features/management/hooks/use-journal-assets";
+import type { AddAssetResult } from "@/features/management/hooks/use-journal-assets";
 import { cn } from "@/lib/utils";
 import type { YahooSearchQuote } from "@/services/api/yahoo-finance";
 import { useYahooSearch } from "@/services/queries/use-market-data";
@@ -31,12 +31,13 @@ import { ActionButtonContent } from "@/components/shared/action-button-content";
 import { toast } from "sonner";
 
 interface JournalAssetDialogProps {
+  symbols: string[];
+  addAssets: (symbols: string[]) => Promise<AddAssetResult[]>;
   trigger: ReactElement;
 }
 
-export function JournalAssetDialog({ trigger }: JournalAssetDialogProps) {
+export function JournalAssetDialog({ symbols, addAssets, trigger }: JournalAssetDialogProps) {
   const { t } = useTranslation();
-  const { assets, addAsset } = useJournalAssets();
   const [open, setOpen] = useState(false);
   const [inputValue, setInputValue] = useState("");
   const [hideSuggestions, setHideSuggestions] = useState(false);
@@ -53,8 +54,8 @@ export function JournalAssetDialog({ trigger }: JournalAssetDialogProps) {
     refetch: refetchSearch,
   } = useYahooSearch(debouncedSearch);
   const trackedSet = useMemo(
-    () => new Set(assets.map((asset) => asset.symbol.toUpperCase())),
-    [assets],
+    () => new Set(symbols.map((symbol) => symbol.toUpperCase())),
+    [symbols],
   );
 
   const resetDraft = () => {
@@ -85,27 +86,23 @@ export function JournalAssetDialog({ trigger }: JournalAssetDialogProps) {
     setIsSaving(true);
 
     try {
-      const symbols = pendingSymbols;
-      const results = await Promise.all(
-        symbols.map((symbol) => addAsset(symbol)),
-      );
-      const added = results.filter((result) => result === "added").length;
-      const duplicate = results.filter(
-        (result) => result === "duplicate",
-      ).length;
-      const invalid = results.filter((result) => result === "invalid").length;
+      const results = await addAssets(pendingSymbols);
 
-      if (added > 0) {
+      if (results.includes("added")) {
         toast.success(t("toasts.journal_asset.add_success"));
       }
-      if (duplicate > 0) {
+      if (results.includes("duplicate")) {
         toast.info(t("toasts.journal_asset.duplicate_info"));
       }
-      if (invalid > 0) {
+      if (results.includes("invalid")) {
         toast.error(t("toasts.journal_asset.invalid_error"));
       }
-
-      const failed = symbols.filter((_, index) => results[index] === "invalid");
+      if (results.includes("failed")) {
+        toast.error(t("toasts.journal_asset.save_error"));
+      }
+      const failed = pendingSymbols.filter(
+        (_, index) => results[index] === "invalid" || results[index] === "failed",
+      );
       if (failed.length > 0) {
         setPendingSymbols(failed);
       } else {

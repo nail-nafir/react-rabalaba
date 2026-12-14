@@ -9,6 +9,9 @@ const DEV_FUNCTIONS: [RegExp, string][] = [
   [/^\/api\/yahoo\//, "/functions/api/yahoo/[[path]].ts"],
   [/^\/api\/calendar\/(?<source>[^/]+)$/, "/functions/api/calendar/[source].ts"],
   [/^\/api\/etf-flows$/, "/functions/api/etf-flows.ts"],
+  [/^\/api\/crypto-derivatives$/, "/functions/api/crypto-derivatives.ts"],
+  [/^\/api\/crypto-sentiment$/, "/functions/api/crypto-sentiment.ts"],
+  [/^\/api\/cot$/, "/functions/api/cot.ts"],
 ];
 // Node has no Workers edge cache: a cache that never hits sends every dev request upstream.
 const NO_EDGE_CACHE = {

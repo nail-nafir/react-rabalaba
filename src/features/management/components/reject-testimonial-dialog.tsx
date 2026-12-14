@@ -15,10 +15,10 @@ import {
 } from "@/components/ui/dialog";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/textarea";
-import { useAdminTestimonials } from "@/features/management/hooks/use-admin-testimonials";
+import type { AdminTestimonials } from "@/features/management/hooks/use-admin-testimonials";
 import type { TestimonialSubmissionRow } from "@/services/supabase/database.types";
 
-interface RejectTestimonialDialogProps {
+interface RejectTestimonialDialogProps extends Pick<AdminTestimonials, "reject"> {
   trigger?: ReactElement;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
@@ -26,13 +26,13 @@ interface RejectTestimonialDialogProps {
 }
 
 export function RejectTestimonialDialog({
+  reject,
   trigger,
   open: controlledOpen,
   onOpenChange: setControlledOpen,
   submission,
 }: RejectTestimonialDialogProps) {
   const { t } = useTranslation();
-  const { reject } = useAdminTestimonials();
   const rejectionReasonId = useId();
 
   const [internalOpen, setInternalOpen] = useState(false);

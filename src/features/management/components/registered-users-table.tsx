@@ -4,16 +4,9 @@ import {
   flexRender,
   type ColumnDef,
   type SortingState,
-  type Column,
-  type RowData,
 } from "@tanstack/react-table";
 import {
   Plus,
-  Search,
-  X,
-  ArrowUpDown,
-  ArrowUp,
-  ArrowDown,
   Trash2,
   Pencil,
   RefreshCw,
@@ -41,7 +34,6 @@ import {
   TableCell,
 } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { AlertCircle, Inbox } from "lucide-react";
@@ -63,6 +55,8 @@ import {
 import { useAdminUsers } from "@/features/management/hooks/use-admin-users";
 import type { AdminUserRow } from "@/services/supabase/database.types";
 import { formatDateNumeric, formatClock } from "@/lib/formatters";
+import { AdminTableHeader, AdminTableSearch, SortButton } from "./admin-table-header";
+import { useTablePagination } from "@/hooks/use-table-pagination";
 import { useAppTable, type DataTableFeatures } from "@/hooks/use-app-table";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
@@ -71,33 +65,6 @@ import { toast } from "sonner";
 
 type TierFilter = "all" | "premium" | "trial" | "free";
 type RoleFilter = "all" | "member" | "admin" | "owner";
-
-function SortIcon<T extends RowData>({ column }: { column: Column<DataTableFeatures, T, unknown> }) {
-  const isSorted = column.getIsSorted();
-  if (isSorted === "asc")
-    return <ArrowUp className="h-3.5 w-3.5 text-primary" />;
-  if (isSorted === "desc")
-    return <ArrowDown className="h-3.5 w-3.5 text-primary" />;
-  return <ArrowUpDown className="h-3.5 w-3.5 opacity-50" />;
-}
-
-function SortButton<T extends RowData>({
-  label,
-  column,
-}: {
-  label: string;
-  column: Column<DataTableFeatures, T, unknown>;
-}) {
-  return (
-    <Button
-      variant="link"
-      onClick={() => column.toggleSorting()}
-      className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground hover:text-primary transition-colors p-0 hover:no-underline h-auto"
-    >
-      {label} <SortIcon column={column} />
-    </Button>
-  );
-}
 
 /** Tier badge with colour coding: premium=emerald, trial=amber, free=muted. */
 function TierBadge({ tier }: { tier: string }) {
@@ -224,6 +191,7 @@ export function RegisteredUsersTable() {
   const {
     users,
     isLoadingUsers: isLoading,
+    isFetchingUsers,
     isErrorUsers,
     refetchUsers,
     deleteUser,
@@ -455,21 +423,36 @@ export function RegisteredUsersTable() {
     [t, deleteUser, currentUserEmail],
   );
 
+  const { pagination, onPaginationChange } = useTablePagination(
+    filtered.length,
+    JSON.stringify([tierFilter, roleFilter, search, sorting]),
+  );
   const table = useAppTable({
     data: filtered,
     columns,
-    state: { sorting },
+    state: { sorting, pagination },
+    onPaginationChange,
+    autoResetPageIndex: false,
+    getRowId: (row) => row.user_id,
     onSortingChange: setSorting,
   });
 
   return (
     <div className="space-y-4">
       <div className="space-y-3">
+        <AdminTableHeader
+          title={t("admin.users_list_title")}
+          count={`${users.length} ${t("admin.users_total")}`}
+          isLoading={isLoading}
+          isRefreshing={isFetchingUsers}
+          onRefresh={() => void refetchUsers()}
+        />
         {/* Toolbar */}
         <div className="space-y-3">
           {/* Row 1: Filters */}
           <div className="flex items-center gap-2 min-w-0">
             <FilterGroup
+              aria-label={t("admin.users_role_all")}
               value={roleFilter}
               options={roleOptions}
               onChange={setRoleFilter}
@@ -479,6 +462,7 @@ export function RegisteredUsersTable() {
             <Separator orientation="vertical" className="mx-1 h-8" />
 
             <FilterGroup
+              aria-label={t("admin.users_tier_all")}
               value={tierFilter}
               options={tierOptions}
               onChange={setTierFilter}
@@ -489,25 +473,10 @@ export function RegisteredUsersTable() {
 
           {/* Row 2: Search + actions */}
           <div className="flex items-center gap-2">
-            <div className="relative flex-1 group">
-              <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground group-focus-within:text-primary transition-colors" />
-              <Input
-                type="text"
-                placeholder={t("admin.users_search_placeholder")}
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="pl-9 pr-9 text-sm placeholder:text-sm"
-              />
-              {search && (
-                <button
-                  type="button"
-                  onClick={() => setSearch("")}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              )}
-            </div>
+            <AdminTableSearch
+              placeholder={t("admin.users_search_placeholder")}
+              onSearch={setSearch}
+            />
 
             <Separator orientation="vertical" className="mx-1 h-8" />
 
@@ -518,7 +487,7 @@ export function RegisteredUsersTable() {
                   className="font-bold transition-all text-xs cursor-pointer items-center gap-1.5 tracking-tight shrink-0"
                 >
                   <Plus className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">
+                  <span className="sr-only sm:not-sr-only">
                     {t("admin.users_add_btn")}
                   </span>
                 </Button>
@@ -528,7 +497,7 @@ export function RegisteredUsersTable() {
         </div>
 
         {/* Table */}
-        <div className="rounded-md border overflow-hidden shadow-sm">
+        <div className="rounded-md border overflow-hidden shadow-sm" aria-busy={isLoading}>
           <Table>
             <TableHeader className="bg-muted">
               {table.getHeaderGroups().map((headerGroup) => (
@@ -591,7 +560,7 @@ export function RegisteredUsersTable() {
                         </EmptyMedia>
                         <EmptyTitle>{t("admin.users_empty_title")}</EmptyTitle>
                         <EmptyDescription>
-                          {search || tierFilter !== "all"
+                          {search || tierFilter !== "all" || roleFilter !== "all"
                             ? t("admin.users_empty_filter_desc")
                             : t("admin.users_empty_desc")}
                         </EmptyDescription>
@@ -618,10 +587,12 @@ export function RegisteredUsersTable() {
         </div>
 
         {/* Pagination */}
-        <DataTablePagination
-          table={table}
-          className="pt-3 border-t border-border/60"
-        />
+        {!isLoading && (
+          <DataTablePagination
+            table={table}
+            className="pt-3 border-t border-border/60"
+          />
+        )}
       </div>
     </div>
   );

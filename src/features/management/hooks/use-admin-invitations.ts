@@ -4,21 +4,24 @@
  * SECURITY DEFINER + is_admin()-gated RPCs in 20260625000003_invitations.sql.
  * Same react-query shape as [[use-admin-users]]; disabled unless isAdmin.
  */
-import { useCallback } from "react";
+import { useCallback, useMemo } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/services/supabase/client";
 import type { InvitationRow } from "@/services/supabase/database.types";
 import { usePremiumAccess } from "@/features/auth/hooks/use-premium-access";
+import { useAuth } from "@/features/auth/hooks/use-auth";
 
-const KEY = ["admin-invitations"] as const;
 const EMPTY: InvitationRow[] = [];
 
 export function useAdminInvitations() {
+  const { user } = useAuth();
+  const userId = user?.id ?? null;
+  const queryKey = useMemo(() => ["admin-invitations", userId], [userId]);
   const { isAdmin } = usePremiumAccess();
   const queryClient = useQueryClient();
 
   const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: KEY,
+    queryKey,
     enabled: isAdmin,
     staleTime: 60_000,
     queryFn: async () => {
@@ -44,10 +47,10 @@ export function useAdminInvitations() {
         p_expires_at: expiresAt,
       } as never);
       if (error) return null;
-      await queryClient.invalidateQueries({ queryKey: KEY });
+      await queryClient.invalidateQueries({ queryKey });
       return data as string;
     },
-    [queryClient],
+    [queryClient, queryKey],
   );
 
   const revokeInvitation = useCallback(
@@ -57,10 +60,10 @@ export function useAdminInvitations() {
         p_revoked: revoked,
       } as never);
       if (error) return false;
-      await queryClient.invalidateQueries({ queryKey: KEY });
+      await queryClient.invalidateQueries({ queryKey });
       return true;
     },
-    [queryClient],
+    [queryClient, queryKey],
   );
 
   const deleteInvitation = useCallback(
@@ -69,10 +72,10 @@ export function useAdminInvitations() {
         p_code: code,
       } as never);
       if (error) return false;
-      await queryClient.invalidateQueries({ queryKey: KEY });
+      await queryClient.invalidateQueries({ queryKey });
       return true;
     },
-    [queryClient],
+    [queryClient, queryKey],
   );
 
   return {

@@ -1,22 +1,12 @@
-import { useMemo, useState, type MouseEvent } from "react";
+import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   flexRender,
   type ColumnDef,
   type SortingState,
-  type Column,
 } from "@tanstack/react-table";
 import {
   Plus,
-  Trash2,
-  Power,
-  Search,
-  X,
-  ArrowUpDown,
-  ArrowUp,
-  ArrowDown,
-  Play,
-  Pause,
   Settings,
   RefreshCw,
 } from "lucide-react";
@@ -28,21 +18,8 @@ import {
   TableHead,
   TableCell,
 } from "@/components/ui/table";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogMedia,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "@/components/ui/alert-dialog";
+import { AdminRowAction, StatusBadge } from "./admin-row-actions";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { AlertCircle, Inbox } from "lucide-react";
 import {
@@ -61,305 +38,60 @@ import {
 } from "@/components/shared/filter-group";
 import { useJournalAssets } from "@/features/management/hooks/use-journal-assets";
 import { useAdminUsers } from "@/features/management/hooks/use-admin-users";
-import { useMarketData } from "@/services/queries/use-market-data";
+import { useQueryClient } from "@tanstack/react-query";
+import { useCachedMarketAsset, useMarketDataStatus } from "@/services/queries/use-market-data";
 import type { JournalAssetRow } from "@/services/supabase/database.types";
 import { ASSET_TYPE_OPTIONS } from "@/constants";
-import type { AssetFilterType, UnifiedAsset } from "@/types/asset";
+import type { AssetFilterType } from "@/types/asset";
 import { formatDateNumeric, formatClock, formatPrice } from "@/lib/formatters";
 import { PercentageChange } from "@/components/shared/percentage-change";
+import { AdminTableHeader, AdminTableSearch, SortButton } from "./admin-table-header";
+import { useTablePagination } from "@/hooks/use-table-pagination";
 import { useAppTable, type DataTableFeatures } from "@/hooks/use-app-table";
-import { cn } from "@/lib/utils";
 import { JournalAssetDialog } from "./journal-asset-dialog";
 import { JournalSettingsDialog } from "./journal-settings-dialog";
-import { ActionButtonContent } from "@/components/shared/action-button-content";
-import { toast } from "sonner";
 
 type StatusFilter = "all" | "active" | "inactive";
 type SourceFilter = "all" | "admin" | "auto";
 
-function SortIcon({ column }: { column: Column<DataTableFeatures, JournalAssetRow, unknown> }) {
-  const isSorted = column.getIsSorted();
-  if (isSorted === "asc")
-    return <ArrowUp className="h-3.5 w-3.5 text-primary" />;
-  if (isSorted === "desc")
-    return <ArrowDown className="h-3.5 w-3.5 text-primary" />;
-  return <ArrowUpDown className="h-3.5 w-3.5 opacity-50" />;
-}
-
-function SortButton({
-  label,
-  column,
-}: {
-  label: string;
-  column: Column<DataTableFeatures, JournalAssetRow, unknown>;
-}) {
-  return (
-    <Button
-      variant="link"
-      onClick={() => column.toggleSorting()}
-      className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground hover:text-primary transition-colors p-0 hover:no-underline h-auto"
-    >
-      {label} <SortIcon column={column} />
-    </Button>
-  );
-}
-
-/** Static status pill badge. */
-function StatusBadge({ active }: { active: boolean }) {
-  const { t } = useTranslation();
-  return (
-    <Badge
-      variant="outline"
-      className={cn(
-        "w-fit rounded-md text-[10px] font-bold uppercase tracking-wider",
-        active
-          ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-          : "border-border bg-muted/30 text-muted-foreground",
-      )}
-    >
-      {active ? t("admin.status_active") : t("admin.status_inactive")}
-    </Badge>
-  );
-}
-
-/** Action button to toggle active status with confirmation dialog. */
-function ToggleStatusButton({
-  asset,
-  onToggle,
-}: {
-  asset: JournalAssetRow;
-  onToggle: (symbol: string, active: boolean) => Promise<boolean>;
-}) {
-  const { t } = useTranslation();
-  const active = asset.active;
-  const [open, setOpen] = useState(false);
-  const [isPending, setIsPending] = useState(false);
-  const confirmToggle = async () => {
-    const success = await onToggle(asset.symbol, !active);
-    if (success) toast.success(t("toasts.journal_asset.status_success"));
-    else toast.error(t("toasts.journal_asset.status_error"));
-    return success;
-  };
-  const handleAction = async (event: MouseEvent<HTMLButtonElement>) => {
-    event.preventDefault();
-    if (isPending) return;
-    setIsPending(true);
-    try {
-      if (await confirmToggle()) setOpen(false);
-    } finally {
-      setIsPending(false);
-    }
-  };
-
-  return (
-    <AlertDialog
-      open={open}
-      onOpenChange={(nextOpen) => {
-        if (!isPending) setOpen(nextOpen);
-      }}
-    >
-      <AlertDialogTrigger asChild>
-        <Button
-          variant="link"
-          size="icon"
-          aria-label={
-            active
-              ? t("admin.deactivate_confirm_title", { symbol: asset.symbol })
-              : t("admin.activate_confirm_title", { symbol: asset.symbol })
-          }
-          className="h-7 w-7 text-muted-foreground transition-colors flex items-center justify-center hover:text-primary hover:bg-muted"
-          title={active ? t("admin.action_pause") : t("admin.action_activate")}
-        >
-          {active ? (
-            <Pause className="h-4 w-4" />
-          ) : (
-            <Play className="h-4 w-4" />
-          )}
-        </Button>
-      </AlertDialogTrigger>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogMedia
-            className={cn(
-              active
-                ? "bg-amber-500/10 text-amber-500 dark:bg-amber-500/20 dark:text-amber-400"
-                : "bg-emerald-500/10 text-emerald-600 dark:bg-emerald-500/20 dark:text-emerald-400",
-            )}
-          >
-            <Power />
-          </AlertDialogMedia>
-          <AlertDialogTitle>
-            {active
-              ? t("admin.deactivate_confirm_title", { symbol: asset.symbol })
-              : t("admin.activate_confirm_title", { symbol: asset.symbol })}
-          </AlertDialogTitle>
-          <AlertDialogDescription>
-            {active
-              ? t("admin.deactivate_confirm_desc", { symbol: asset.symbol })
-              : t("admin.activate_confirm_desc", { symbol: asset.symbol })}
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel disabled={isPending}>
-            {t("common.cancel")}
-          </AlertDialogCancel>
-          <AlertDialogAction
-            disabled={isPending}
-            aria-busy={isPending}
-            onClick={handleAction}
-          >
-            <ActionButtonContent
-              label={t(
-                active
-                  ? "common.actions.deactivate"
-                  : "common.actions.activate",
-              )}
-              pending={isPending}
-            />
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
-  );
-}
-
-/** Delete with a destructive confirm dialog — same look as the old close-position
- *  dialog (destructive media + Trash2 + destructive action). Auto-discovered
- *  rows get an extra note: deleting is NOT permanent (a still-trending symbol
- *  is re-added on the next discovery run) — pausing is the suppression path. */
-function DeleteButton({
-  symbol,
-  isAuto,
-  onRemove,
-}: {
-  symbol: string;
-  isAuto: boolean;
-  onRemove: (symbol: string) => Promise<boolean>;
-}) {
-  const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
-  const [isPending, setIsPending] = useState(false);
-  const confirmDelete = async () => {
-    const success = await onRemove(symbol);
-    if (success) toast.success(t("toasts.journal_asset.delete_success"));
-    else toast.error(t("toasts.journal_asset.delete_error"));
-    return success;
-  };
-  const handleAction = async (event: MouseEvent<HTMLButtonElement>) => {
-    event.preventDefault();
-    if (isPending) return;
-    setIsPending(true);
-    try {
-      if (await confirmDelete()) setOpen(false);
-    } finally {
-      setIsPending(false);
-    }
-  };
-
-  return (
-    <AlertDialog
-      open={open}
-      onOpenChange={(nextOpen) => {
-        if (!isPending) setOpen(nextOpen);
-      }}
-    >
-      <AlertDialogTrigger asChild>
-        <Button
-          variant="link"
-          size="icon"
-          aria-label={t("admin.delete_confirm_title", { symbol })}
-          className="h-7 w-7 text-muted-foreground transition-colors flex items-center justify-center hover:text-destructive hover:bg-muted"
-        >
-          <Trash2 className="h-4 w-4" />
-        </Button>
-      </AlertDialogTrigger>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogMedia className="bg-destructive/10 text-destructive dark:bg-destructive/20 dark:text-destructive">
-            <Trash2 />
-          </AlertDialogMedia>
-          <AlertDialogTitle>
-            {t("admin.delete_confirm_title", { symbol })}
-          </AlertDialogTitle>
-          <AlertDialogDescription>
-            {isAuto
-              ? t("admin.delete_confirm_desc_auto", { symbol })
-              : t("admin.delete_confirm_desc", { symbol })}
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel disabled={isPending}>
-            {t("common.cancel")}
-          </AlertDialogCancel>
-          <AlertDialogAction
-            variant="destructive"
-            disabled={isPending}
-            aria-busy={isPending}
-            onClick={handleAction}
-          >
-            <ActionButtonContent
-              label={t("common.actions.delete")}
-              pending={isPending}
-            />
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
-  );
-}
-
-/** In-app management for the AUTO-JOURNAL universe (the symbols the cron
- *  journals). Add has Yahoo search suggestions (same as the screener's
- *  add-ticker dialog); the list is a terminal-style sortable/paginated table
- *  with asset-type + status filters. Changes hit the next cron run (≤30 min),
- *  NO rebuild/redeploy. */
+/** Manual and discovered symbols for the journal and premium screener. */
 export function JournalAssetsTable() {
   "use no memo";
   const { t } = useTranslation();
   const {
     assets,
     isLoading,
+    isFetching,
     isError,
     refetch,
+    addAssets,
     toggleActive,
     removeAsset,
   } = useJournalAssets();
-  const { users, isLoadingUsers } = useAdminUsers();
+  const { users, isLoadingUsers, isFetchingUsers, refetchUsers } = useAdminUsers();
+  const queryClient = useQueryClient();
+  const userMap = useMemo(
+    () => new Map(users.map((user) => [user.user_id, user])),
+    [users],
+  );
 
-  const userMap = useMemo(() => {
-    const map = new Map<
-      string,
-      { email: string; is_admin: boolean; is_owner: boolean }
-    >();
-    users.forEach((u) => {
-      if (u.user_id && u.email) {
-        map.set(u.user_id, {
-          email: u.email,
-          is_admin: u.is_admin ?? false,
-          is_owner: u.is_owner ?? false,
-        });
-      }
-    });
-    return map;
-  }, [users]);
-
-  // Load live prices, changes, and the latest Yahoo display names.
-  const symbols = useMemo(() => assets.map((a) => a.symbol), [assets]);
-  const { data: marketData, isLoading: isMarketDataLoading } =
-    useMarketData(symbols);
-  const isTableLoading = isLoading || isLoadingUsers || isMarketDataLoading;
-
-  const marketDataMap = useMemo(() => {
-    const map = new Map<string, UnifiedAsset>();
-    marketData?.forEach((asset) => {
-      if (asset) {
-        map.set(asset.symbol.toUpperCase(), asset);
-      }
-    });
-    return map;
-  }, [marketData]);
-
-  // ── Add dialog (Yahoo search + suggestions live inside the dialog now) ──
+  const symbols = useMemo(() => assets.map((asset) => asset.symbol), [assets]);
+  const { isLoading: isMarketDataLoading, isFetching: isFetchingPrices } =
+    useMarketDataStatus(symbols);
+  // A retry for a symbol without cached data is also "loading". Once the list
+  // has appeared, keep it mounted through retries and membership changes.
+  const [hasShownList, setHasShownList] = useState(false);
+  const isTableLoading =
+    !hasShownList && (isLoading || isLoadingUsers || isMarketDataLoading);
+  if (!hasShownList && !isTableLoading && !isError) setHasShownList(true);
+  const activeCount = assets.filter((asset) => asset.active).length;
+  const handleRefresh = () => {
+    void Promise.all([
+      refetch(),
+      refetchUsers(),
+      queryClient.refetchQueries({ queryKey: ["asset-data"], type: "active" }),
+    ]);
+  };
 
   // ── List filters ──
   const [search, setSearch] = useState("");
@@ -459,7 +191,7 @@ export function JournalAssetsTable() {
           }
           const userId = row.original.created_by;
           const userMeta = userId ? userMap.get(userId) : null;
-          if (!userId && !userMeta) {
+          if (!userMeta) {
             return <span className="text-xs text-muted-foreground">—</span>;
           }
           const isOwner = userMeta?.is_owner ?? false;
@@ -485,10 +217,8 @@ export function JournalAssetsTable() {
         header: ({ column }) => (
           <SortButton label={t("table.symbol")} column={column} />
         ),
-        cell: ({ row }) => {
-          const liveAsset = marketDataMap.get(
-            row.original.symbol.toUpperCase(),
-          );
+        cell: function AssetName({ row }) {
+          const liveAsset = useCachedMarketAsset(row.original.symbol);
           const displayName = liveAsset?.name || row.original.name;
           return (
             <div className="py-1">
@@ -527,10 +257,8 @@ export function JournalAssetsTable() {
             {t("table.price")}
           </span>
         ),
-        cell: ({ row }) => {
-          const liveAsset = marketDataMap.get(
-            row.original.symbol.toUpperCase(),
-          );
+        cell: function AssetPrice({ row }) {
+          const liveAsset = useCachedMarketAsset(row.original.symbol);
           if (!liveAsset || liveAsset.price === undefined) {
             return <span className="text-xs text-muted-foreground">—</span>;
           }
@@ -548,10 +276,8 @@ export function JournalAssetsTable() {
             {t("table.change")}
           </span>
         ),
-        cell: ({ row }) => {
-          const liveAsset = marketDataMap.get(
-            row.original.symbol.toUpperCase(),
-          );
+        cell: function AssetChange({ row }) {
+          const liveAsset = useCachedMarketAsset(row.original.symbol);
           if (!liveAsset || liveAsset.changePercent === undefined) {
             return <span className="text-xs text-muted-foreground">—</span>;
           }
@@ -572,37 +298,68 @@ export function JournalAssetsTable() {
         id: "actions",
         enableSorting: false,
         header: () => null,
-        cell: ({ row }) => (
-          <div className="flex items-center justify-end gap-1">
-            <ToggleStatusButton asset={row.original} onToggle={toggleActive} />
-            <DeleteButton
-              symbol={row.original.symbol}
-              isAuto={row.original.source === "auto"}
-              onRemove={removeAsset}
-            />
-          </div>
-        ),
+        cell: ({ row }) => {
+          const { symbol, active, source } = row.original;
+          const action = active ? "deactivate" : "activate";
+          return (
+            <div className="flex items-center justify-end gap-1">
+              <AdminRowAction
+                successKey="toasts.journal_asset.status_success"
+                errorKey="toasts.journal_asset.status_error"
+                action={action}
+                title={t(`admin.${action}_confirm_title`, { symbol })}
+                description={t(`admin.${action}_confirm_desc`, { symbol })}
+                onConfirm={() => toggleActive(symbol, !active)}
+              />
+              <AdminRowAction
+                successKey="toasts.journal_asset.delete_success"
+                errorKey="toasts.journal_asset.delete_error"
+                action="delete"
+                title={t("admin.delete_confirm_title", { symbol })}
+                description={t(
+                  source === "auto" ? "admin.delete_confirm_desc_auto" : "admin.delete_confirm_desc",
+                  { symbol },
+                )}
+                onConfirm={() => removeAsset(symbol)}
+              />
+            </div>
+          );
+        },
       },
     ],
-    [t, toggleActive, removeAsset, marketDataMap, userMap],
+    [t, toggleActive, removeAsset, userMap],
   );
 
+  const { pagination, onPaginationChange } = useTablePagination(
+    filtered.length,
+    JSON.stringify([assetFilter, statusFilter, sourceFilter, search, sorting]),
+  );
   const table = useAppTable({
     data: filtered,
     columns,
-    state: { sorting },
+    state: { sorting, pagination },
+    onPaginationChange,
+    autoResetPageIndex: false,
+    getRowId: (row) => row.symbol,
     onSortingChange: setSorting,
   });
 
   return (
     <div className="space-y-4">
-      {/* List — terminal-style table */}
       <div className="space-y-3">
+        <AdminTableHeader
+          title={t("admin.asset_list_title")}
+          count={`${activeCount} ${t("admin.status_active").toLowerCase()} / ${assets.length} ${t("market.assets_found")}`}
+          isLoading={isTableLoading}
+          isRefreshing={isFetching || isFetchingUsers || isFetchingPrices}
+          onRefresh={handleRefresh}
+        />
         {/* Toolbar */}
         <div className="space-y-3">
           {/* Row 1: Filters */}
           <div className="flex items-center gap-2 min-w-0">
             <FilterGroup
+              aria-label={t("table.type")}
               value={assetFilter}
               options={assetOptions}
               onChange={setAssetFilter}
@@ -612,6 +369,7 @@ export function JournalAssetsTable() {
             <Separator orientation="vertical" className="mx-1 h-8" />
 
             <FilterGroup
+              aria-label={t("admin.status_all")}
               value={statusFilter}
               options={statusOptions}
               onChange={setStatusFilter}
@@ -620,6 +378,7 @@ export function JournalAssetsTable() {
             />
 
             <FilterGroup
+              aria-label={t("admin.source_all")}
               value={sourceFilter}
               options={sourceOptions}
               onChange={setSourceFilter}
@@ -630,25 +389,10 @@ export function JournalAssetsTable() {
 
           {/* Row 2: Search + actions */}
           <div className="flex items-center gap-2">
-            <div className="relative flex-1 group">
-              <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground group-focus-within:text-primary transition-colors" />
-              <Input
-                type="text"
-                placeholder={t("market.search_placeholder")}
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="pl-9 pr-9 text-sm placeholder:text-sm"
-              />
-              {search && (
-                <button
-                  type="button"
-                  onClick={() => setSearch("")}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              )}
-            </div>
+            <AdminTableSearch
+              placeholder={t("market.search_placeholder")}
+              onSearch={setSearch}
+            />
 
             <Separator orientation="vertical" className="mx-1 h-8" />
 
@@ -660,7 +404,7 @@ export function JournalAssetsTable() {
                   className="font-bold transition-all text-xs cursor-pointer items-center gap-1.5 tracking-tight shrink-0"
                 >
                   <Settings className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">
+                  <span className="sr-only sm:not-sr-only">
                     {t("admin.settings_btn")}
                   </span>
                 </Button>
@@ -668,13 +412,15 @@ export function JournalAssetsTable() {
             />
 
             <JournalAssetDialog
+              symbols={symbols}
+              addAssets={addAssets}
               trigger={
                 <Button
                   size="lg"
                   className="font-bold transition-all text-xs cursor-pointer items-center gap-1.5 tracking-tight shrink-0"
                 >
                   <Plus className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">
+                  <span className="sr-only sm:not-sr-only">
                     {t("admin.add_asset_btn")}
                   </span>
                 </Button>
@@ -752,7 +498,8 @@ export function JournalAssetsTable() {
                         <EmptyDescription>
                           {search ||
                           assetFilter !== "all" ||
-                          statusFilter !== "all"
+                          statusFilter !== "all" ||
+                          sourceFilter !== "all"
                             ? t("admin.empty_filter_desc")
                             : t("admin.empty_desc")}
                         </EmptyDescription>

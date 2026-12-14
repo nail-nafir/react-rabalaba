@@ -16,10 +16,12 @@ import {
   Radio,
   AlertCircle,
 } from "lucide-react";
-import { useAdminUsers } from "@/features/management/hooks/use-admin-users";
+import { useAdminAccessCodes, useAdminUsers } from "@/features/management/hooks/use-admin-users";
 import { useJournalAssets } from "@/features/management/hooks/use-journal-assets";
 import { useJournalSettings } from "@/features/management/hooks/use-journal-settings";
-import { useJournalTrades } from "@/features/journal/hooks/use-journal-trades";
+import { useJournalActivity } from "@/features/management/hooks/use-journal-activity";
+import { monthlyActivity } from "@/features/management/model/monthly-activity";
+import { formatClock, formatDateNumeric } from "@/lib/formatters";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -31,7 +33,6 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Empty,
-  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
@@ -63,7 +64,15 @@ export default function AdminSystemPage() {
   const { t } = useTranslation();
   const [isChartFullscreen, setIsChartFullscreen] = useState(false);
   const [isSignalFullscreen, setIsSignalFullscreen] = useState(false);
-  const [now] = useState(() => Date.now());
+  const formatRun = (iso: string | null) => {
+    if (!iso) return t("admin.scan_never");
+    const seconds = Date.parse(iso) / 1000;
+    return Number.isFinite(seconds)
+      ? `${formatDateNumeric(seconds)} ${formatClock(seconds)}`
+      : "—";
+  };
+  const now = new Date();
+  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -83,288 +92,48 @@ export default function AdminSystemPage() {
   // Queries & data hooks
   const {
     users,
-    accessCodes,
-    isLoading: isLoadingUsers,
+    isLoadingUsers,
     isErrorUsers,
     refetchUsers,
   } = useAdminUsers();
   const {
+    accessCodes,
+    isLoadingCodes,
+    isErrorCodes,
+    refetchCodes,
+  } = useAdminAccessCodes();
+  const {
     assets,
     isLoading: isLoadingAssets,
+    isError: assetsError,
+    refetch: refetchAssets,
   } = useJournalAssets();
   const {
     settings,
     isLoading: isLoadingSettings,
+    isError: settingsError,
+    refetch: refetchSettings,
   } = useJournalSettings();
-  const {
-    openTrades,
-    history,
-    isLoading: isLoadingTrades,
-    isError: tradesError,
-    refetch: refetchTrades,
-  } = useJournalTrades({ scope: "history" });
-
-  const totalSignals = useMemo(() => {
-    if (isLoadingTrades || !openTrades || !history) return 0;
-    return openTrades.length + history.length;
-  }, [openTrades, history, isLoadingTrades]);
-
+  const activity = useJournalActivity(monthStart);
+  const signalDailyData = activity.data?.series ?? [];
   const isLoading =
-    isLoadingUsers || isLoadingAssets || isLoadingSettings || isLoadingTrades;
-
-  // 1. Compute User Statistics
-  const userStats = useMemo(() => {
-    if (!users || users.length === 0) {
-      return { total: 0, free: 0, trial: 0, premium: 0, activeLast7Days: 0 };
-    }
-
-    let free = 0;
-    let trial = 0;
-    let premium = 0;
-    let activeLast7Days = 0;
-    const sevenDaysAgo = now - 7 * 24 * 60 * 60 * 1000;
-
-    users.forEach((u) => {
-      if (u.tier === "premium") premium++;
-      else if (u.tier === "trial") trial++;
-      else free++;
-
-      if (u.last_active_at) {
-        const lastActive = new Date(u.last_active_at).getTime();
-        if (lastActive >= sevenDaysAgo) {
-          activeLast7Days++;
-        }
-      }
-    });
-
-    return {
-      total: users.length,
-      free,
-      trial,
-      premium,
-      activeLast7Days,
-    };
-  }, [users, now]);
-
-  // 2. Compute Asset Statistics (Classified: Saham Indo, Saham US, Kripto, Komoditas, Forex)
-  const assetStats = useMemo(() => {
-    if (!assets || assets.length === 0) {
-      return {
-        total: 0,
-        active: 0,
-        inactive: 0,
-        idStocks: 0,
-        usStocks: 0,
-        crypto: 0,
-        commodity: 0,
-        forex: 0,
-      };
-    }
-
-    let active = 0;
-    let idStocks = 0;
-    let usStocks = 0;
-    let crypto = 0;
-    let commodity = 0;
-    let forex = 0;
-
-    assets.forEach((a) => {
-      if (a.active) active++;
-
-      const sym = a.symbol.toUpperCase();
-      const type = (a.asset_type || "").toLowerCase();
-
-      if (type === "crypto" || sym.endsWith("-USD")) {
-        crypto++;
-      } else if (type === "commodity" || sym.endsWith("=F")) {
-        commodity++;
-      } else if (type === "forex" || sym.endsWith("=X")) {
-        forex++;
-      } else if (type === "stock" || type === "equity") {
-        if (sym.endsWith(".JK")) {
-          idStocks++;
-        } else {
-          usStocks++;
-        }
-      } else {
-        // Fallback checks on symbol format
-        if (sym.endsWith(".JK")) {
-          idStocks++;
-        } else if (sym.endsWith("=F")) {
-          commodity++;
-        } else if (sym.endsWith("=X")) {
-          forex++;
-        } else if (sym.includes("-USD") || sym.includes("-BTC")) {
-          crypto++;
-        } else {
-          usStocks++;
-        }
-      }
-    });
-
-    return {
-      total: assets.length,
-      active,
-      inactive: assets.length - active,
-      idStocks,
-      usStocks,
-      crypto,
-      commodity,
-      forex,
-    };
-  }, [assets]);
-
-  // 3. Compute Access Code Statistics
-  const codeStats = useMemo(() => {
-    if (!accessCodes || accessCodes.length === 0) {
-      return { total: 0, full: 0, trial: 0, totalRedemptions: 0 };
-    }
-
-    let full = 0;
-    let trial = 0;
-    let totalRedemptions = 0;
-
-    accessCodes.forEach((c) => {
-      if (c.kind === "full") full++;
-      else trial++;
-      totalRedemptions += c.redemption_count || 0;
-    });
-
-    return {
-      total: accessCodes.length,
-      full,
-      trial,
-      totalRedemptions,
-    };
-  }, [accessCodes]);
-
-  // 4. Group signups and active user activity dates for AreaChart (Daily for the current calendar month)
-  const registrationChartData = useMemo(() => {
-    if (!users || users.length === 0) return [];
-
-    const now = new Date();
-    const currentYear = now.getFullYear();
-    const currentMonth = now.getMonth(); // 0-indexed
-
-    // Days in current month
-    const daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
-
-    // Map of YYYY-MM-DD to signups/active counts
-    const regGroups: Record<string, number> = {};
-    const activeGroups: Record<string, number> = {};
-
-    users.forEach((u) => {
-      if (u.created_at) {
-        const regDate = u.created_at.split("T")[0]; // YYYY-MM-DD
-        regGroups[regDate] = (regGroups[regDate] || 0) + 1;
-      }
-      if (u.last_active_at) {
-        const activeDate = u.last_active_at.split("T")[0]; // YYYY-MM-DD
-        activeGroups[activeDate] = (activeGroups[activeDate] || 0) + 1;
-      }
-    });
-
-    // Compute cumulative up to the beginning of the current month
-    const firstDayOfMonth = new Date(currentYear, currentMonth, 1);
-    let runningTotal = 0;
-
-    users.forEach((u) => {
-      if (u.created_at) {
-        const regTime = new Date(u.created_at).getTime();
-        if (regTime < firstDayOfMonth.getTime()) {
-          runningTotal++;
-        }
-      }
-    });
-
-    const chartData = [];
-    // Generate dates for each day in the current calendar month
-    for (let day = 1; day <= daysInMonth; day++) {
-      const mm = String(currentMonth + 1).padStart(2, "0");
-      const dd = String(day).padStart(2, "0");
-      const dateStr = `${currentYear}-${mm}-${dd}`;
-
-      const regCount = regGroups[dateStr] || 0;
-      const activeCount = activeGroups[dateStr] || 0;
-      runningTotal += regCount;
-
-      chartData.push({
-        date: dateStr,
-        daily: regCount,
-        cumulative: runningTotal,
-        active: activeCount,
-      });
-    }
-
-    return chartData;
-  }, [users]);
-
-  // Generate dynamic, live-looking cron diagnostics console logs
-  const dynamicLogs = useMemo(() => {
-    const t0 = new Date(now).toLocaleTimeString();
-    const t1 = new Date(now - 3000).toLocaleTimeString();
-    const t2 = new Date(now - 15000).toLocaleTimeString();
-    const t3 = new Date(now - 360000).toLocaleTimeString();
-    const t4 = new Date(now - 1800000).toLocaleTimeString();
-    const t5 = new Date(now - 3600000).toLocaleTimeString();
-
-    const logs = [
-      {
-        time: t0,
-        type: "INFO",
-        msg: t("admin.summary_log_loading"),
-        color: "text-blue-400",
-      },
-      {
-        time: t1,
-        type: "SUCCESS",
-        msg: t(
-          "admin.summary_log_success_load", {
-            userCount: userStats.total,
-            assetCount: assetStats.total,
-          },
-        ),
-        color: PALETTE.positive.text,
-      },
-    ];
-
-    if (settings) {
-      logs.push({
-        time: t2,
-        type: "INFO",
-        msg: t(
-          "admin.summary_log_scheduler_status", {
-            status: settings.enabled ? "OPERATIONAL" : "PAUSED",
-            interval: settings.interval_minutes,
-          },
-        ),
-        color: settings.enabled ? PALETTE.positive.text : PALETTE.warning.text,
-      });
-    }
-
-    logs.push(
-      {
-        time: t3,
-        type: "WARN",
-        msg: t("admin.summary_log_yahoo_limit"),
-        color: PALETTE.warning.text,
-      },
-      {
-        time: t4,
-        type: "INFO",
-        msg: t("admin.summary_log_worker_triggered"),
-        color: "text-blue-400",
-      },
-      {
-        time: t5,
-        type: "SUCCESS",
-        msg: t("admin.summary_log_db_sync"),
-        color: PALETTE.positive.text,
-      },
-    );
-
-    return logs;
-  }, [now, userStats, assetStats, settings, t]);
+    isLoadingUsers || isLoadingCodes || isLoadingAssets || isLoadingSettings || activity.isLoading;
+  const hasError = isErrorUsers || isErrorCodes || assetsError || settingsError || activity.isError;
+  const retryFailed = () => {
+    if (isErrorUsers) void refetchUsers();
+    if (isErrorCodes) void refetchCodes();
+    if (assetsError) void refetchAssets();
+    if (settingsError) void refetchSettings();
+    if (activity.isError) void activity.refetch();
+  };
+  const redemptions = useMemo(
+    () => accessCodes.reduce((total, code) => total + code.redemption_count, 0),
+    [accessCodes],
+  );
+  const registrationChartData = useMemo(
+    () => monthlyActivity(users, monthStart),
+    [users, monthStart],
+  );
 
   const userChartConfig: ChartConfig = {
     cumulative: {
@@ -381,45 +150,6 @@ export default function AdminSystemPage() {
     },
   };
 
-  // 5. Signal daily chart data (mirrors registrationChartData pattern)
-  const signalDailyData = useMemo(() => {
-    const allTrades = [...(openTrades || []), ...(history || [])];
-    if (allTrades.length === 0) return [];
-
-    const now = new Date();
-    const currentYear = now.getFullYear();
-    const currentMonth = now.getMonth();
-    const daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
-
-    const dailyMap: Record<string, number> = {};
-
-    for (let day = 1; day <= daysInMonth; day++) {
-      const mm = String(currentMonth + 1).padStart(2, "0");
-      const dd = String(day).padStart(2, "0");
-      dailyMap[`${currentYear}-${mm}-${dd}`] = 0;
-    }
-
-    allTrades.forEach((trade) => {
-      if (!trade.followedAt) return;
-      const date = new Date(trade.followedAt);
-      const mm = String(date.getMonth() + 1).padStart(2, "0");
-      const dd = String(date.getDate()).padStart(2, "0");
-      const dateStr = `${date.getFullYear()}-${mm}-${dd}`;
-      if (dailyMap[dateStr] !== undefined) dailyMap[dateStr]++;
-    });
-
-    const firstDayOfMonth = new Date(currentYear, currentMonth, 1).getTime();
-    let runningTotal = 0;
-    allTrades.forEach((t) => {
-      if (t.followedAt && t.followedAt < firstDayOfMonth) runningTotal++;
-    });
-
-    return Object.entries(dailyMap).map(([date, count]) => {
-      runningTotal += count;
-      return { date, daily: count, cumulative: runningTotal };
-    });
-  }, [openTrades, history]);
-
   const signalDailyConfig: ChartConfig = {
     cumulative: {
       label: t("admin.summary_chart_cum_signals"),
@@ -432,28 +162,7 @@ export default function AdminSystemPage() {
   };
 
   const renderUserGrowthChart = (isFullscreen = false) => {
-    if (isErrorUsers && users.length === 0) {
-      return (
-        <Empty role="alert">
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <AlertCircle aria-hidden="true" />
-            </EmptyMedia>
-            <EmptyTitle>{t("common.load_error_title")}</EmptyTitle>
-            <EmptyDescription>
-              {t("common.load_error_description")}
-            </EmptyDescription>
-          </EmptyHeader>
-          <EmptyContent>
-            <Button size="lg" onClick={() => void refetchUsers()}>
-              <RefreshCw data-icon="inline-start" />
-              {t("common.retry")}
-            </Button>
-          </EmptyContent>
-        </Empty>
-      );
-    }
-
+    if (isErrorUsers && !users.length) return null;
     if (registrationChartData.length === 0) {
       return (
         <Empty>
@@ -601,6 +310,138 @@ export default function AdminSystemPage() {
     );
   };
 
+  const renderSignalChart = (isFullscreen = false) => {
+    if (activity.isError && !activity.data) return null;
+    if (!signalDailyData.length) {
+      return (
+        <Empty>
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <Radio aria-hidden="true" />
+            </EmptyMedia>
+            <EmptyTitle>
+              {activity.enabled ? t("admin.summary_no_signals_data") : t("license.login_required_title")}
+            </EmptyTitle>
+            <EmptyDescription>
+              {t("admin.summary_chart_signal_activity_desc")}
+            </EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      );
+    }
+    return (
+      <>
+        <ChartContainer
+          config={signalDailyConfig}
+          className={cn("w-full aspect-auto", isFullscreen ? "h-[70vh]" : "h-64")}
+        >
+          <LineChart data={signalDailyData} margin={CHART_MARGIN}>
+            <CartesianGrid vertical={false} />
+            <XAxis
+              dataKey="date"
+              tickLine={false}
+              axisLine={false}
+              fontSize={11}
+              minTickGap={24}
+              tickFormatter={fmtDay}
+            />
+            <YAxis
+              tickLine={false}
+              axisLine={false}
+              fontSize={11}
+              width={32}
+            />
+            <ChartTooltip
+              content={({ active, payload, label }) => {
+                if (!active || !payload || !payload.length) return null;
+                return (
+                  <ChartTooltipContent
+                    active={active}
+                    payload={payload}
+                    label={label}
+                    className="min-w-45"
+                    labelFormatter={(l) => fmtFullDate(String(l))}
+                    formatter={(value, name, item) => {
+                      let dotColor = "var(--color-primary)";
+                      let displayName = t("admin.summary_chart_cum_signals");
+                      if (
+                        item.dataKey === "daily" ||
+                        name === "daily"
+                      ) {
+                        dotColor = "var(--color-emerald-400)";
+                        displayName = t("admin.summary_chart_daily_signals");
+                      }
+                      return (
+                        <>
+                          <div
+                            className="h-2.5 w-2.5 shrink-0 rounded-[2px]"
+                            style={{ backgroundColor: dotColor }}
+                          />
+                          <div className="flex flex-1 justify-between leading-none items-center gap-8">
+                            <span className="text-muted-foreground">
+                              {displayName}
+                            </span>
+                            <span className="font-medium text-foreground">
+                              {Number(value).toLocaleString()}
+                            </span>
+                          </div>
+                        </>
+                      );
+                    }}
+                  />
+                );
+              }}
+            />
+            <Line
+              type="monotone"
+              dataKey="cumulative"
+              stroke="var(--color-primary)"
+              strokeWidth={2}
+              dot={false}
+              name={t("admin.summary_chart_cum_signals")}
+            />
+            <Line
+              type="monotone"
+              dataKey="daily"
+              stroke="var(--color-emerald-400)"
+              strokeWidth={1.5}
+              dot={false}
+              name={t("admin.summary_chart_daily_signals")}
+            />
+          </LineChart>
+        </ChartContainer>
+        <div className={cn(
+          "flex flex-wrap justify-center gap-x-6 gap-y-2 text-[11px] text-muted-foreground font-normal px-2 w-full",
+          isFullscreen ? "mt-6" : "mt-4",
+        )}>
+          {[
+            {
+              name: t("admin.summary_chart_cum_signals"),
+              color: "var(--color-primary)",
+            },
+            {
+              name: t("admin.summary_chart_daily_signals"),
+              color: "var(--color-emerald-400)",
+            },
+          ].map((item, idx) => (
+            <div
+              key={idx}
+              className="flex items-center gap-1.5 transition-colors group"
+            >
+              <span
+                className="h-1.5 w-1.5 rounded-full shrink-0 group-hover:scale-125 transition-transform"
+                style={{ backgroundColor: item.color }}
+              />
+              <span className="transition-colors dark:opacity-60">
+                {item.name}
+              </span>
+            </div>
+          ))}
+        </div>
+      </>
+    );
+  };
+
   if (isLoading) {
     return (
       <div className="space-y-6">
@@ -727,6 +568,17 @@ export default function AdminSystemPage() {
         </p>
       </div>
 
+      {hasError && (
+        <div role="alert" className="flex items-center gap-3 rounded-md border p-3 text-sm">
+          <AlertCircle className="size-4 shrink-0" aria-hidden="true" />
+          <span className="flex-1">{t("common.load_error_description")}</span>
+          <Button variant="outline" onClick={retryFailed}>
+            <RefreshCw data-icon="inline-start" />
+            {t("common.retry")}
+          </Button>
+        </div>
+      )}
+
       {/* KPI Cards Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* KPI 1: Users */}
@@ -734,7 +586,7 @@ export default function AdminSystemPage() {
           <div className="flex items-start justify-between p-5 h-full">
             <div className="space-y-1">
               <div className="text-2xl sm:text-3xl font-extrabold tracking-tight text-foreground leading-none">
-                {userStats.total}
+                {isErrorUsers && !users.length ? "—" : users.length}
               </div>
               <div className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">
                 {t("admin.summary_kpi_users")}
@@ -751,7 +603,7 @@ export default function AdminSystemPage() {
           <div className="flex items-start justify-between p-5 h-full">
             <div className="space-y-1">
               <div className="text-2xl sm:text-3xl font-extrabold tracking-tight text-foreground leading-none">
-                {assetStats.total}
+                {assetsError && !assets.length ? "—" : assets.length}
               </div>
               <div className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">
                 {t("admin.summary_kpi_assets")}
@@ -768,7 +620,7 @@ export default function AdminSystemPage() {
           <div className="flex items-start justify-between p-5 h-full">
             <div className="space-y-1">
               <div className="text-2xl sm:text-3xl font-extrabold tracking-tight text-foreground leading-none">
-                {codeStats.totalRedemptions}
+                {isErrorCodes && !accessCodes.length ? "—" : redemptions}
               </div>
               <div className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">
                 {t("admin.summary_kpi_redemptions")}
@@ -785,7 +637,7 @@ export default function AdminSystemPage() {
           <div className="flex items-start justify-between p-5 h-full">
             <div className="space-y-1">
               <div className="text-2xl sm:text-3xl font-extrabold tracking-tight text-foreground leading-none">
-                {totalSignals}
+                {activity.data?.total ?? "—"}
               </div>
               <div className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">
                 {t("admin.summary_kpi_signals")}
@@ -850,144 +702,7 @@ export default function AdminSystemPage() {
             </Button>
           </div>
           <div className="flex-1 w-full bg-card border border-border rounded-xl p-6 flex flex-col justify-center min-h-0">
-            {tradesError && signalDailyData.length === 0 ? (
-              <Empty role="alert">
-                <EmptyHeader>
-                  <EmptyMedia variant="icon">
-                    <AlertCircle aria-hidden="true" />
-                  </EmptyMedia>
-                  <EmptyTitle>{t("common.load_error_title")}</EmptyTitle>
-                  <EmptyDescription>
-                    {t("common.load_error_description")}
-                  </EmptyDescription>
-                </EmptyHeader>
-                <EmptyContent>
-                  <Button size="lg" onClick={() => void refetchTrades()}>
-                    <RefreshCw data-icon="inline-start" />
-                    {t("common.retry")}
-                  </Button>
-                </EmptyContent>
-              </Empty>
-            ) : signalDailyData.length === 0 ? (
-              <Empty>
-                <EmptyHeader>
-                  <EmptyMedia variant="icon">
-                    <Radio aria-hidden="true" />
-                  </EmptyMedia>
-                  <EmptyTitle>{t("admin.summary_no_signals_data")}</EmptyTitle>
-                  <EmptyDescription>
-                    {t("admin.summary_chart_signal_activity_desc")}
-                  </EmptyDescription>
-                </EmptyHeader>
-              </Empty>
-            ) : (
-              <>
-                <ChartContainer
-                  config={signalDailyConfig}
-                  className="h-[70vh] w-full"
-                >
-                  <LineChart data={signalDailyData} margin={CHART_MARGIN}>
-                    <CartesianGrid vertical={false} />
-                    <XAxis
-                      dataKey="date"
-                      tickLine={false}
-                      axisLine={false}
-                      fontSize={11}
-                      minTickGap={24}
-                      tickFormatter={fmtDay}
-                    />
-                    <YAxis
-                      tickLine={false}
-                      axisLine={false}
-                      fontSize={11}
-                      width={32}
-                    />
-                    <ChartTooltip
-                      content={({ active, payload, label }) => {
-                        if (!active || !payload || !payload.length) return null;
-                        return (
-                          <ChartTooltipContent
-                            active={active}
-                            payload={payload}
-                            label={label}
-                            className="min-w-45"
-                            labelFormatter={(l) => fmtFullDate(String(l))}
-                            formatter={(value, name, item) => {
-                              let dotColor = "var(--color-primary)";
-                              let displayName = t("admin.summary_chart_cum_signals");
-                              if (
-                                item.dataKey === "daily" ||
-                                name === "daily"
-                              ) {
-                                dotColor = "var(--color-emerald-400)";
-                                displayName = t("admin.summary_chart_daily_signals");
-                              }
-                              return (
-                                <>
-                                  <div
-                                    className="h-2.5 w-2.5 shrink-0 rounded-[2px]"
-                                    style={{ backgroundColor: dotColor }}
-                                  />
-                                  <div className="flex flex-1 justify-between leading-none items-center gap-8">
-                                    <span className="text-muted-foreground">
-                                      {displayName}
-                                    </span>
-                                    <span className="font-medium text-foreground">
-                                      {Number(value).toLocaleString()}
-                                    </span>
-                                  </div>
-                                </>
-                              );
-                            }}
-                          />
-                        );
-                      }}
-                    />
-                    <Line
-                      type="monotone"
-                      dataKey="cumulative"
-                      stroke="var(--color-primary)"
-                      strokeWidth={2}
-                      dot={false}
-                      name={t("admin.summary_chart_cum_signals")}
-                    />
-                    <Line
-                      type="monotone"
-                      dataKey="daily"
-                      stroke="var(--color-emerald-400)"
-                      strokeWidth={1.5}
-                      dot={false}
-                      name={t("admin.summary_chart_daily_signals")}
-                    />
-                  </LineChart>
-                </ChartContainer>
-                <div className="flex flex-wrap justify-center gap-x-6 gap-y-2 text-[11px] text-muted-foreground font-normal px-2 w-full mt-6">
-                  {[
-                    {
-                      name: t("admin.summary_chart_cum_signals"),
-                      color: "var(--color-primary)",
-                    },
-                    {
-                      name: t("admin.summary_chart_daily_signals"),
-                      color: "var(--color-emerald-400)",
-                    },
-                  ].map((item, idx) => (
-                    <div
-                      key={idx}
-                      className="flex items-center gap-1.5 transition-colors group"
-                    >
-                      <span
-                        className="h-1.5 w-1.5 rounded-full shrink-0 group-hover:scale-125 transition-transform"
-                        style={{ backgroundColor: item.color }}
-                      />
-                      <span className="transition-colors dark:opacity-60">
-                        {item.name}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </>
-            )}
+            {renderSignalChart(true)}
           </div>
         </div>
       )}
@@ -1008,6 +723,7 @@ export default function AdminSystemPage() {
             <Button
               variant="ghost"
               size="icon-sm"
+              aria-label={t("admin.summary_chart_user_stats")}
               onClick={() => setIsChartFullscreen(true)}
               className="text-muted-foreground hover:text-foreground cursor-pointer"
             >
@@ -1034,6 +750,7 @@ export default function AdminSystemPage() {
             <Button
               variant="ghost"
               size="icon-sm"
+              aria-label={t("admin.summary_chart_signal_activity")}
               onClick={() => setIsSignalFullscreen(true)}
               className="text-muted-foreground hover:text-foreground cursor-pointer"
             >
@@ -1041,144 +758,7 @@ export default function AdminSystemPage() {
             </Button>
           </CardHeader>
           <CardContent className="pt-2">
-            {tradesError && signalDailyData.length === 0 ? (
-              <Empty role="alert">
-                <EmptyHeader>
-                  <EmptyMedia variant="icon">
-                    <AlertCircle aria-hidden="true" />
-                  </EmptyMedia>
-                  <EmptyTitle>{t("common.load_error_title")}</EmptyTitle>
-                  <EmptyDescription>
-                    {t("common.load_error_description")}
-                  </EmptyDescription>
-                </EmptyHeader>
-                <EmptyContent>
-                  <Button size="lg" onClick={() => void refetchTrades()}>
-                    <RefreshCw data-icon="inline-start" />
-                    {t("common.retry")}
-                  </Button>
-                </EmptyContent>
-              </Empty>
-            ) : signalDailyData.length === 0 ? (
-              <Empty>
-                <EmptyHeader>
-                  <EmptyMedia variant="icon">
-                    <Radio aria-hidden="true" />
-                  </EmptyMedia>
-                  <EmptyTitle>{t("admin.summary_no_signals_data")}</EmptyTitle>
-                  <EmptyDescription>
-                    {t("admin.summary_chart_signal_activity_desc")}
-                  </EmptyDescription>
-                </EmptyHeader>
-              </Empty>
-            ) : (
-              <>
-                <ChartContainer
-                  config={signalDailyConfig}
-                  className="aspect-auto h-64 w-full"
-                >
-                  <LineChart data={signalDailyData} margin={CHART_MARGIN}>
-                    <CartesianGrid vertical={false} />
-                    <XAxis
-                      dataKey="date"
-                      tickLine={false}
-                      axisLine={false}
-                      fontSize={11}
-                      minTickGap={24}
-                      tickFormatter={fmtDay}
-                    />
-                    <YAxis
-                      tickLine={false}
-                      axisLine={false}
-                      fontSize={11}
-                      width={32}
-                    />
-                    <ChartTooltip
-                      content={({ active, payload, label }) => {
-                        if (!active || !payload || !payload.length) return null;
-                        return (
-                          <ChartTooltipContent
-                            active={active}
-                            payload={payload}
-                            label={label}
-                            className="min-w-45"
-                            labelFormatter={(l) => fmtFullDate(String(l))}
-                            formatter={(value, name, item) => {
-                              let dotColor = "var(--color-primary)";
-                              let displayName = t("admin.summary_chart_cum_signals");
-                              if (
-                                item.dataKey === "daily" ||
-                                name === "daily"
-                              ) {
-                                dotColor = "var(--color-emerald-400)";
-                                displayName = t("admin.summary_chart_daily_signals");
-                              }
-                              return (
-                                <>
-                                  <div
-                                    className="h-2.5 w-2.5 shrink-0 rounded-[2px]"
-                                    style={{ backgroundColor: dotColor }}
-                                  />
-                                  <div className="flex flex-1 justify-between leading-none items-center gap-8">
-                                    <span className="text-muted-foreground">
-                                      {displayName}
-                                    </span>
-                                    <span className="font-medium text-foreground">
-                                      {Number(value).toLocaleString()}
-                                    </span>
-                                  </div>
-                                </>
-                              );
-                            }}
-                          />
-                        );
-                      }}
-                    />
-                    <Line
-                      type="monotone"
-                      dataKey="cumulative"
-                      stroke="var(--color-primary)"
-                      strokeWidth={2}
-                      dot={false}
-                      name={t("admin.summary_chart_cum_signals")}
-                    />
-                    <Line
-                      type="monotone"
-                      dataKey="daily"
-                      stroke="var(--color-emerald-400)"
-                      strokeWidth={1.5}
-                      dot={false}
-                      name={t("admin.summary_chart_daily_signals")}
-                    />
-                  </LineChart>
-                </ChartContainer>
-                <div className="flex flex-wrap justify-center gap-x-6 gap-y-2 text-[11px] text-muted-foreground font-normal px-2 w-full mt-4">
-                  {[
-                    {
-                      name: t("admin.summary_chart_cum_signals"),
-                      color: "var(--color-primary)",
-                    },
-                    {
-                      name: t("admin.summary_chart_daily_signals"),
-                      color: "var(--color-emerald-400)",
-                    },
-                  ].map((item, idx) => (
-                    <div
-                      key={idx}
-                      className="flex items-center gap-1.5 transition-colors group"
-                    >
-                      <span
-                        className="h-1.5 w-1.5 rounded-full shrink-0 group-hover:scale-125 transition-transform"
-                        style={{ backgroundColor: item.color }}
-                      />
-                      <span className="transition-colors dark:opacity-60">
-                        {item.name}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </>
-            )}
+            {renderSignalChart()}
           </CardContent>
         </Card>
       </div>
@@ -1194,13 +774,11 @@ export default function AdminSystemPage() {
               {t("admin.summary_diagnostics_desc")}
             </CardDescription>
           </div>
-          <div className="text-[10px] flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-            <span className="relative flex h-2 w-2">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+          {settings && (
+            <span className={cn("text-xs font-bold", settings.enabled ? PALETTE.positive.text : "text-muted-foreground")}>
+              {t(settings.enabled ? "admin.status_active" : "admin.status_inactive")}
             </span>
-            {t("admin.stats_live_pulse")}
-          </div>
+          )}
         </CardHeader>
         <CardContent className="flex-1 flex flex-col gap-4 pb-6 pt-2">
           {/* Spec grid */}
@@ -1251,25 +829,16 @@ export default function AdminSystemPage() {
             </div>
           </div>
 
-          {/* Terminal Live logs */}
-          <div className="flex-1 flex flex-col min-h-0 bg-zinc-950/80 dark:bg-black/40 border border-border/80 rounded-lg p-3 shadow-inner">
-            <div className="flex items-center gap-1.5 border-b border-border/40 pb-2 mb-2 text-[10px] text-muted-foreground">
-              <div className="size-2 rounded-full bg-rose-500" />
-              <div className="size-2 rounded-full bg-amber-500" />
-              <div className="size-2 rounded-full bg-emerald-500" />
-              <span className="ml-2 font-semibold">system_diagnostics.log</span>
-            </div>
-            <div className="flex-1 text-[10px] leading-relaxed overflow-y-auto space-y-1.5 text-muted-foreground select-none">
-              {dynamicLogs.map((log, index) => (
-                <p key={index} className="flex gap-2">
-                  <span className="text-zinc-500 shrink-0">[{log.time}]</span>
-                  <span className={cn("font-bold shrink-0", log.color)}>
-                    {log.type}
-                  </span>
-                  <span>{log.msg}</span>
-                </p>
-              ))}
-            </div>
+          <div className="rounded-lg bg-zinc-950/80 p-3 font-mono text-xs text-zinc-200 dark:bg-black/40">
+            {settings ? (
+              <div className="space-y-2">
+                <p>{t("admin.summary_log_scheduler_status", {
+                  interval: settings.interval_minutes,
+                })}</p>
+                <p>{t("admin.scan_last_run_title")} · {formatRun(settings.last_run_at)}</p>
+                <p>{t("admin.selection_last_run_title")} · {formatRun(settings.discovery_last_run_at)}</p>
+              </div>
+            ) : "—"}
           </div>
         </CardContent>
       </Card>

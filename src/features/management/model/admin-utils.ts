@@ -39,3 +39,9 @@ export function getTimeBadgeClassName(hasRun: boolean): string {
     ? "bg-amber-500/15 border-amber-500/30 text-amber-400"
     : "bg-muted-foreground/15 border-muted-foreground/30 text-muted-foreground";
 }
+
+/** Keep short codes completely masked until the admin confirms their password. */
+export function maskCode(code: string): string {
+  if (code.length <= 4) return "●".repeat(code.length);
+  return "●".repeat(code.length - 4) + code.slice(-4);
+}

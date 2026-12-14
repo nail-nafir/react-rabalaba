@@ -104,7 +104,8 @@ export function AdminLayout() {
 
   const handleLogout = async (): Promise<boolean> => {
     try {
-      await signOut();
+      const { error } = await signOut();
+      if (error) throw error;
       toast.success(t("toasts.auth.logout_success"));
       return true;
     } catch {
@@ -414,7 +415,7 @@ export function AdminLayout() {
                   )}
                 >
                   <ArrowLeft className="h-3.5 w-3.5 shrink-0" />
-                  <span className="hidden md:inline">
+                  <span className="sr-only md:not-sr-only">
                     {t("admin.back_to_terminal")}
                   </span>
                 </Link>
@@ -491,11 +492,11 @@ export function AdminLayout() {
             </header>
 
             {/* Page Content Scrollport */}
-            <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
+            <div className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
               <div className="max-w-7xl mx-auto w-full">
-                <Outlet />
+                <Outlet key={user?.id} />
               </div>
-            </main>
+            </div>
           </SidebarInset>
         </SidebarProvider>
 

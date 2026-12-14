@@ -4,8 +4,8 @@
  * every access code with its redemption count via admin_list_access_codes().
  * Follows the same react-query pattern as [[use-journal-assets]].
  *
- * Both RPCs are SECURITY DEFINER + gated by is_admin(); the hook itself is
- * disabled unless the caller isAdmin (same guard as useJournalAssets).
+ * Both RPCs are SECURITY DEFINER + gated by is_admin(); each list is
+ * queried only on the admin screens that consume it.
  */
 import { useCallback, useMemo } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -27,10 +27,6 @@ export function useAdminUsers() {
   const { user } = useAuth();
   const userId = user?.id ?? null;
   const usersKey = useMemo(() => ["admin-users", userId] as const, [userId]);
-  const codesKey = useMemo(
-    () => ["admin-access-codes", userId] as const,
-    [userId],
-  );
   const queryClient = useQueryClient();
 
   const addUser = useCallback(
@@ -79,44 +75,10 @@ export function useAdminUsers() {
     [queryClient, usersKey],
   );
 
-  const addAccessCode = useCallback(
-    async (
-      code: string,
-      kind: "full" | "trial" = "full",
-      maxRedemptions: number | null = null,
-      trialDays: number | null = null,
-      note: string | null = null,
-    ): Promise<"added" | "duplicate" | "invalid"> => {
-      const cleanCode = code.trim();
-      if (!cleanCode) return "invalid";
-
-      const { error } = await supabase.rpc("admin_create_access_code", {
-        p_code: cleanCode,
-        p_kind: kind,
-        p_max_redemptions: maxRedemptions,
-        p_trial_days: trialDays,
-        p_note: note,
-      } as never);
-
-      if (error) {
-        if (
-          error.code === "23505" ||
-          error.message?.includes("already exists")
-        ) {
-          return "duplicate";
-        }
-        return "invalid";
-      }
-
-      await queryClient.invalidateQueries({ queryKey: codesKey });
-      return "added";
-    },
-    [queryClient, codesKey],
-  );
-
   const {
     data: usersData,
     isLoading: isLoadingUsers,
+    isFetching: isFetchingUsers,
     isError: isErrorUsers,
     refetch: refetchUsers,
   } = useQuery({
@@ -128,24 +90,6 @@ export function useAdminUsers() {
       const { data, error } = await supabase.rpc("admin_list_users" as never);
       if (error) throw error;
       return data as AdminUserRow[];
-    },
-  });
-
-  const {
-    data: codesData,
-    isLoading: isLoadingCodes,
-    isError: isErrorCodes,
-    refetch: refetchCodes,
-  } = useQuery({
-    queryKey: codesKey,
-    enabled: isAdmin,
-    staleTime: 60_000,
-    queryFn: async () => {
-      const { data, error } = await supabase.rpc(
-        "admin_list_access_codes" as never,
-      );
-      if (error) throw error;
-      return data as AccessCodeRow[];
     },
   });
 
@@ -182,22 +126,6 @@ export function useAdminUsers() {
     [queryClient, usersKey],
   );
 
-  const deleteAccessCode = useCallback(
-    async (code: string): Promise<boolean> => {
-      const { error } = await supabase.rpc("admin_delete_access_code", {
-        p_code: code,
-      } as never);
-
-      if (error) {
-        return false;
-      }
-
-      await queryClient.invalidateQueries({ queryKey: codesKey });
-      return true;
-    },
-    [queryClient, codesKey],
-  );
-
   const updateUser = useCallback(
     async (
       userId: string,
@@ -230,20 +158,102 @@ export function useAdminUsers() {
 
   return {
     users: usersData ?? EMPTY_USERS,
-    accessCodes: codesData ?? EMPTY_CODES,
-    isLoading: isLoadingUsers || isLoadingCodes,
     isLoadingUsers,
-    isLoadingCodes,
-    isError: isErrorUsers || isErrorCodes,
+    isFetchingUsers,
     isErrorUsers,
-    isErrorCodes,
     refetchUsers,
-    refetchCodes,
     addUser,
-    addAccessCode,
     toggleBlockUser,
     deleteUser,
-    deleteAccessCode,
     updateUser,
+  };
+}
+
+export function useAdminAccessCodes() {
+  const { isAdmin } = usePremiumAccess();
+  const { user } = useAuth();
+  const userId = user?.id ?? null;
+  const codesKey = useMemo(
+    () => ["admin-access-codes", userId] as const,
+    [userId],
+  );
+  const queryClient = useQueryClient();
+
+  const {
+    data: codesData,
+    isLoading: isLoadingCodes,
+    isError: isErrorCodes,
+    refetch: refetchCodes,
+  } = useQuery({
+    queryKey: codesKey,
+    enabled: isAdmin,
+    staleTime: 60_000,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc(
+        "admin_list_access_codes" as never,
+      );
+      if (error) throw error;
+      return data as AccessCodeRow[];
+    },
+  });
+
+  const addAccessCode = useCallback(
+    async (
+      code: string,
+      kind: "full" | "trial" = "full",
+      maxRedemptions: number | null = null,
+      trialDays: number | null = null,
+      note: string | null = null,
+    ): Promise<"added" | "duplicate" | "invalid"> => {
+      const cleanCode = code.trim();
+      if (!cleanCode) return "invalid";
+
+      const { error } = await supabase.rpc("admin_create_access_code", {
+        p_code: cleanCode,
+        p_kind: kind,
+        p_max_redemptions: maxRedemptions,
+        p_trial_days: trialDays,
+        p_note: note,
+      } as never);
+
+      if (error) {
+        if (
+          error.code === "23505" ||
+          error.message?.includes("already exists")
+        ) {
+          return "duplicate";
+        }
+        return "invalid";
+      }
+
+      await queryClient.invalidateQueries({ queryKey: codesKey });
+      return "added";
+    },
+    [queryClient, codesKey],
+  );
+
+  const deleteAccessCode = useCallback(
+    async (code: string): Promise<boolean> => {
+      const { error } = await supabase.rpc("admin_delete_access_code", {
+        p_code: code,
+      } as never);
+
+      if (error) {
+        return false;
+      }
+
+      await queryClient.invalidateQueries({ queryKey: codesKey });
+      return true;
+    },
+    [queryClient, codesKey],
+  );
+
+  return {
+    accessCodes: codesData ?? EMPTY_CODES,
+    isLoadingCodes,
+    isErrorCodes,
+    refetchCodes,
+    addAccessCode,
+    deleteAccessCode,
   };
 }

@@ -276,7 +276,16 @@ test("terminal is fixed to active period while admin statistics stays lifetime",
 
   assert.match(terminal, /scope:\s*"active"/);
   assert.doesNotMatch(terminal, /JournalPeriodBar|setScope|period_scope/);
-  assert.match(adminStatistics, /useJournalTrades\(\{ scope: "history" \}\)/);
+  assert.match(adminStatistics, /useJournalActivity\(monthStart\)/);
+  const activity = readFileSync(
+    new URL("../src/features/management/hooks/use-journal-activity.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(activity, /count: "exact", head: true/);
+  assert.match(activity, /\.lt\("opened_at", start\)/);
+  assert.match(activity, /\.gte\("opened_at", start\)/);
+  assert.match(activity, /prior\.count \+ openings\.length/);
+  assert.doesNotMatch(activity, /\.select\("\*"\)|\.eq\("status"/);
 });
 
 test("period settings reuse the compact shared controls", () => {
@@ -310,7 +319,7 @@ test("failed settings saves roll back and rethrow before the success toast path"
 
   assert.match(
     hook,
-    /if \(error\) \{\s*queryClient\.setQueryData\(QUERY_KEY, previous\);\s*throw error;/,
+    /if \(error\) \{\s*queryClient\.setQueryData\(queryKey, previous\);\s*throw error;/,
   );
   assert.match(hook, /if \(!data\) \{[\s\S]*update was not applied/);
   assert.match(dialog, /await update\(\{/);

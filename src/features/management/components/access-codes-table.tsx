@@ -32,9 +32,11 @@ import {
 } from "@/components/ui/empty";
 import { DataTablePagination } from "@/components/shared/data-table-pagination";
 import { SkeletonAccessCodeRow } from "@/components/shared/skeleton-card";
-import { useAdminUsers } from "@/features/management/hooks/use-admin-users";
+import { maskCode } from "../model/admin-utils";
+import { useAdminAccessCodes } from "@/features/management/hooks/use-admin-users";
 import type { AccessCodeRow } from "@/services/supabase/database.types";
 import { formatDateNumeric, formatClock } from "@/lib/formatters";
+import { useTablePagination } from "@/hooks/use-table-pagination";
 import { useAppTable, type DataTableFeatures } from "@/hooks/use-app-table";
 import { cn } from "@/lib/utils";
 
@@ -60,12 +62,6 @@ function CodeKindBadge({ kind }: { kind: string }) {
   );
 }
 
-/** Mask an access code, showing only the last 4 characters. */
-function maskCode(code: string): string {
-  if (code.length <= 4) return code;
-  return "●".repeat(code.length - 4) + code.slice(-4);
-}
-
 /** Format a timestamptz ISO string to DD-MM-YYYY + HH:MM; returns null if missing. */
 function formatTs(iso: string | null): { date: string; time: string } | null {
   if (!iso) return null;
@@ -83,7 +79,7 @@ export function AccessCodesTable() {
     isErrorCodes,
     refetchCodes,
     deleteAccessCode,
-  } = useAdminUsers();
+  } = useAdminAccessCodes();
   const { t } = useTranslation();
   const [revealedCodes, setRevealedCodes] = useState<Record<string, boolean>>(
     {},
@@ -122,7 +118,7 @@ export function AccessCodesTable() {
           </span>
         ),
         cell: ({ row }) => {
-          const isRevealed = !!revealedCodes[row.original.code];
+          const isRevealed = revealedCodes[row.original.code] === true;
           return (
             <Badge
               variant="outline"
@@ -204,7 +200,7 @@ export function AccessCodesTable() {
         enableSorting: false,
         header: () => null,
         cell: ({ row }) => {
-          const isRevealed = !!revealedCodes[row.original.code];
+          const isRevealed = revealedCodes[row.original.code] === true;
           return (
             <div className="flex items-center justify-end gap-1">
               {isRevealed ? (
@@ -243,8 +239,8 @@ export function AccessCodesTable() {
                 />
               )}
               <RemoveCodeDialog
-                code={row.original}
-                onDelete={deleteAccessCode}
+                label={isRevealed ? row.original.code : maskCode(row.original.code)}
+                onDelete={() => deleteAccessCode(row.original.code)}
               />
             </div>
           );
@@ -254,15 +250,20 @@ export function AccessCodesTable() {
     [t, deleteAccessCode, revealedCodes],
   );
 
+  const { pagination, onPaginationChange } = useTablePagination(accessCodes.length);
   const table = useAppTable({
     data: accessCodes,
     columns,
+    state: { pagination },
+    onPaginationChange,
+    autoResetPageIndex: false,
+    getRowId: (row) => row.code,
   });
 
   return (
     <div className="space-y-4">
       {/* Table */}
-      <div className="rounded-md border overflow-hidden shadow-sm">
+      <div className="rounded-md border overflow-hidden shadow-sm" aria-busy={isLoadingCodes}>
         <Table>
           <TableHeader className="bg-muted">
             {table.getHeaderGroups().map((headerGroup) => (

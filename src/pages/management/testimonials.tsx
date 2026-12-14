@@ -2,11 +2,13 @@ import { useTranslation } from "react-i18next";
 import { Settings } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
+import { useAdminTestimonials } from "@/features/management/hooks/use-admin-testimonials";
 import { TestimonialsTable } from "@/features/management/components/testimonials-table";
 import { TestimonialSettingsDialog } from "@/features/management/components/testimonial-settings-dialog";
 
 export default function AdminTestimonialsPage() {
   const { t } = useTranslation();
+  const testimonials = useAdminTestimonials();
 
   return (
     <div className="space-y-6">
@@ -33,6 +35,8 @@ export default function AdminTestimonialsPage() {
           </div>
 
           <TestimonialSettingsDialog
+            maxSlots={testimonials.maxSlots}
+            updateMaxSlots={testimonials.updateMaxSlots}
             trigger={
               <Button
                 variant="outline"
@@ -40,7 +44,7 @@ export default function AdminTestimonialsPage() {
                 className="font-bold transition-all text-xs cursor-pointer items-center gap-1.5 tracking-tight shrink-0"
               >
                 <Settings className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">
+                <span className="sr-only sm:not-sr-only">
                   {t("admin.settings_btn")}
                 </span>
               </Button>
@@ -48,7 +52,7 @@ export default function AdminTestimonialsPage() {
           />
         </div>
         <div className="w-full">
-          <TestimonialsTable />
+          <TestimonialsTable testimonials={testimonials} />
         </div>
       </div>
     </div>

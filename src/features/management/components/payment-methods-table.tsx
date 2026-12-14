@@ -4,13 +4,13 @@
  * (columnDef + useTable + skeleton loading) — same visual language as the
  * registered-users / journal-assets / access-codes tables.
  */
-import { useMemo, useState, type MouseEvent } from "react";
+import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import {
   flexRender,
   type ColumnDef,
 } from "@tanstack/react-table";
-import { Plus, Pencil, Trash2, Power, Play, Pause, RefreshCw } from "lucide-react";
+import { Plus, Pencil, RefreshCw } from "lucide-react";
 import {
   Table,
   TableHeader,
@@ -19,18 +19,7 @@ import {
   TableHead,
   TableCell,
 } from "@/components/ui/table";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogMedia,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "@/components/ui/alert-dialog";
+import { AdminRowAction, StatusBadge } from "./admin-row-actions";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { AlertCircle, Inbox } from "lucide-react";
@@ -46,200 +35,9 @@ import { DataTablePagination } from "@/components/shared/data-table-pagination";
 import { SkeletonPaymentMethodRow } from "@/components/shared/skeleton-card";
 import { usePaymentMethods } from "@/features/management/hooks/use-payment-methods";
 import type { PaymentMethodRow } from "@/services/supabase/database.types";
+import { useTablePagination } from "@/hooks/use-table-pagination";
 import { useAppTable, type DataTableFeatures } from "@/hooks/use-app-table";
-import { cn } from "@/lib/utils";
-import { toast } from "sonner";
 import { PaymentMethodDialog } from "./payment-method-dialog";
-import { ActionButtonContent } from "@/components/shared/action-button-content";
-
-function StatusBadge({ active }: { active: boolean }) {
-  const { t } = useTranslation();
-  return (
-    <Badge
-      variant="outline"
-      className={cn(
-        "w-fit rounded-md text-[10px] font-bold uppercase tracking-wider",
-        active
-          ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-          : "border-border bg-muted/30 text-muted-foreground",
-      )}
-    >
-      {active ? t("admin.status_active") : t("admin.status_inactive")}
-    </Badge>
-  );
-}
-
-function ToggleStatusButton({
-  active,
-  onToggle,
-  name,
-}: {
-  active: boolean;
-  onToggle: () => Promise<boolean>;
-  name: string;
-}) {
-  const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
-  const [isPending, setIsPending] = useState(false);
-  const confirmToggle = async () => {
-    const success = await onToggle();
-    if (success) toast.success(t("toasts.payment_method.status_success"));
-    else toast.error(t("toasts.payment_method.status_error"));
-    return success;
-  };
-  const handleAction = async (event: MouseEvent<HTMLButtonElement>) => {
-    event.preventDefault();
-    if (isPending) return;
-    setIsPending(true);
-    try {
-      if (await confirmToggle()) setOpen(false);
-    } finally {
-      setIsPending(false);
-    }
-  };
-
-  return (
-    <AlertDialog
-      open={open}
-      onOpenChange={(nextOpen) => {
-        if (!isPending) setOpen(nextOpen);
-      }}
-    >
-      <AlertDialogTrigger asChild>
-        <Button
-          variant="link"
-          size="icon"
-          aria-label={active ? `Nonaktifkan ${name}` : `Aktifkan ${name}`}
-          className="h-7 w-7 text-muted-foreground transition-colors flex items-center justify-center hover:text-primary hover:bg-muted"
-          title={active ? t("admin.action_pause") : t("admin.action_activate")}
-        >
-          {active ? (
-            <Pause className="h-4 w-4" />
-          ) : (
-            <Play className="h-4 w-4" />
-          )}
-        </Button>
-      </AlertDialogTrigger>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogMedia
-            className={cn(
-              active
-                ? "bg-amber-500/10 text-amber-500 dark:bg-amber-500/20 dark:text-amber-400"
-                : "bg-emerald-500/10 text-emerald-600 dark:bg-emerald-500/20 dark:text-emerald-400",
-            )}
-          >
-            <Power />
-          </AlertDialogMedia>
-          <AlertDialogTitle>
-            {active ? `Nonaktifkan ${name}?` : `Aktifkan ${name}?`}
-          </AlertDialogTitle>
-          <AlertDialogDescription>
-            {active
-              ? `Apakah Anda yakin ingin menonaktifkan metode pembayaran ${name}?`
-              : `Apakah Anda yakin ingin mengaktifkan metode pembayaran ${name}?`}
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel disabled={isPending}>
-            {t("common.cancel")}
-          </AlertDialogCancel>
-          <AlertDialogAction
-            disabled={isPending}
-            aria-busy={isPending}
-            onClick={handleAction}
-          >
-            <ActionButtonContent
-              label={t(
-                active
-                  ? "common.actions.deactivate"
-                  : "common.actions.activate",
-              )}
-              pending={isPending}
-            />
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
-  );
-}
-
-function DeletePaymentMethodButton({
-  method,
-  onDelete,
-}: {
-  method: PaymentMethodRow;
-  onDelete: (id: string) => Promise<boolean>;
-}) {
-  const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
-  const [isPending, setIsPending] = useState(false);
-  const confirmDelete = async () => {
-    const success = await onDelete(method.id);
-    if (success) toast.success(t("toasts.payment_method.delete_success"));
-    else toast.error(t("toasts.payment_method.delete_error"));
-    return success;
-  };
-  const handleAction = async (event: MouseEvent<HTMLButtonElement>) => {
-    event.preventDefault();
-    if (isPending) return;
-    setIsPending(true);
-    try {
-      if (await confirmDelete()) setOpen(false);
-    } finally {
-      setIsPending(false);
-    }
-  };
-
-  return (
-    <AlertDialog
-      open={open}
-      onOpenChange={(nextOpen) => {
-        if (!isPending) setOpen(nextOpen);
-      }}
-    >
-      <AlertDialogTrigger asChild>
-        <Button
-          variant="link"
-          size="icon"
-          className="h-7 w-7 text-muted-foreground hover:text-destructive hover:bg-muted"
-          title={t("admin.delete_btn")}
-        >
-          <Trash2 className="h-4 w-4" />
-        </Button>
-      </AlertDialogTrigger>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogMedia className="bg-destructive/10 text-destructive dark:bg-destructive/20 dark:text-destructive">
-            <Trash2 />
-          </AlertDialogMedia>
-          <AlertDialogTitle>
-            {t("admin.billing.method_delete_title")}
-          </AlertDialogTitle>
-          <AlertDialogDescription>
-            {t("admin.billing.method_delete_desc")}
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel disabled={isPending}>
-            {t("common.cancel")}
-          </AlertDialogCancel>
-          <AlertDialogAction
-            variant="destructive"
-            disabled={isPending}
-            aria-busy={isPending}
-            onClick={handleAction}
-          >
-            <ActionButtonContent
-              label={t("common.actions.delete")}
-              pending={isPending}
-            />
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
-  );
-}
 
 export function PaymentMethodsTable() {
   "use no memo";
@@ -318,12 +116,16 @@ export function PaymentMethodsTable() {
         header: () => null,
         cell: ({ row }) => {
           const m = row.original;
+          const action = m.active ? "deactivate" : "activate";
           return (
             <div className="flex items-center justify-end gap-1">
-              <ToggleStatusButton
-                active={m.active}
-                onToggle={() => toggleActive(m.id, !m.active)}
-                name={m.name}
+              <AdminRowAction
+                successKey="toasts.payment_method.status_success"
+                errorKey="toasts.payment_method.status_error"
+                action={action}
+                title={t(`admin.billing.${action}_title`, { name: m.name })}
+                description={t(`admin.billing.method_${action}_desc`)}
+                onConfirm={() => toggleActive(m.id, !m.active)}
               />
               <PaymentMethodDialog
                 method={m}
@@ -338,7 +140,14 @@ export function PaymentMethodsTable() {
                   </Button>
                 }
               />
-              <DeletePaymentMethodButton method={m} onDelete={removeMethod} />
+              <AdminRowAction
+                successKey="toasts.payment_method.delete_success"
+                errorKey="toasts.payment_method.delete_error"
+                action="delete"
+                title={t("admin.billing.method_delete_title", { name: m.name })}
+                description={t("admin.billing.method_delete_desc", { name: m.name })}
+                onConfirm={() => removeMethod(m.id)}
+              />
             </div>
           );
         },
@@ -347,9 +156,14 @@ export function PaymentMethodsTable() {
     [t, toggleActive, removeMethod],
   );
 
+  const { pagination, onPaginationChange } = useTablePagination(methods.length);
   const table = useAppTable({
     data: methods,
     columns,
+    state: { pagination },
+    onPaginationChange,
+    autoResetPageIndex: false,
+    getRowId: (row) => row.id,
   });
 
   return (
@@ -370,7 +184,7 @@ export function PaymentMethodsTable() {
               className="font-bold text-xs cursor-pointer items-center gap-1.5 shrink-0"
             >
               <Plus className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">
+              <span className="sr-only sm:not-sr-only">
                 {t("admin.billing.add_method_btn")}
               </span>
             </Button>
@@ -379,7 +193,7 @@ export function PaymentMethodsTable() {
       </div>
 
       {/* Table */}
-      <div className="rounded-md border overflow-hidden shadow-sm">
+      <div className="rounded-md border overflow-hidden shadow-sm" aria-busy={isLoading}>
         <Table>
           <TableHeader className="bg-muted">
             {table.getHeaderGroups().map((headerGroup) => (

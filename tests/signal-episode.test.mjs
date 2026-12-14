@@ -475,3 +475,151 @@ test("screener order puts published signals first and strength only breaks ties"
     "active → pending → finished/neutral → unavailable, strength desc inside",
   );
 });
+
+test("natural episode snapshot persists trend, strength, and tier without blind hardcoding", () => {
+  // 1. Emit LONG with natural bullish/78/B calculation -> saved to journal_trades & journal_signal_states.
+  const bullishLong = rawAsset("long", {
+    outlook: {
+      ...rawAsset("long").outlook,
+      trend: "bullish",
+      strength: 78,
+      tier: "B",
+    },
+  });
+  const emitted = journal.runAutoJournal([bullishLong], [], { now: NOW });
+  const openRow = asRow(emitted.inserts[0]);
+  const longState = emitted.signalStateUpdates[0];
+  assert.equal(emitted.inserts[0].trend_at_entry, "bullish");
+  assert.equal(longState.active_signal, "long");
+  assert.equal(longState.active_trend, "bullish");
+  assert.equal(longState.active_strength, 78);
+  assert.equal(longState.active_tier, "B");
+
+  // While open, even if live candles pull back to bearish/sideways 34% C,
+  // terminal outlook keeps the authentic entry snapshot.
+  for (const liveTrend of ["bearish", "sideways"]) {
+    const live = rawAsset("neutral", {
+      outlook: {
+        ...rawAsset("neutral").outlook,
+        trend: liveTrend,
+        strength: 34,
+        tier: "C",
+      },
+    });
+    const shown = episode.applySignalEpisode(live, longState);
+    assert.equal(shown.signalStatus, "active");
+    assert.equal(shown.outlook.signal, "long");
+    assert.equal(shown.outlook.trend, "bullish");
+    assert.equal(shown.outlook.strength, 78);
+    assert.equal(shown.outlook.tier, "B");
+  }
+
+  // 2. Early breakout LONG with natural trend "sideways" stays honestly "sideways" (no blind override).
+  const sidewaysLong = rawAsset("long", {
+    symbol: "ETH-USD",
+    outlook: {
+      ...rawAsset("long").outlook,
+      trend: "sideways",
+      strength: 66,
+      tier: "B",
+    },
+  });
+  const early = journal.runAutoJournal([sidewaysLong], [], { now: NOW });
+  assert.equal(early.inserts[0].trend_at_entry, "sideways");
+  assert.equal(early.signalStateUpdates[0].active_trend, "sideways");
+  assert.equal(
+    episode.applySignalEpisode(sidewaysLong, early.signalStateUpdates[0]).outlook
+      .trend,
+    "sideways",
+  );
+
+  // 3. Full reversal to SHORT with natural bearish/82/A updates the full snapshot.
+  const shortPlan = {
+    entry: 50,
+    stopLoss: 70,
+    takeProfit1: 30,
+    takeProfit2: 20,
+    takeProfit3: 10,
+    riskRewardRatio: 1,
+  };
+  const reversed = journal.runAutoJournal(
+    [
+      rawAsset("short", {
+        price: 50,
+        quoteTime: NOW + HOUR,
+        decisionCandleOpenAt: NOW,
+        decisionCandleClosedAt: NOW + HOUR,
+        executionCandleOpenAt: NOW + HOUR,
+        outlook: {
+          ...rawAsset("short").outlook,
+          trend: "bearish",
+          strength: 82,
+          tier: "A",
+        },
+        tradingPlan: shortPlan,
+        timestamps: [NOW / 1000],
+        quoteIndicators: {
+          open: [50],
+          high: [55],
+          low: [45],
+          close: [50],
+          volume: [1000],
+        },
+      }),
+    ],
+    [openRow],
+    { now: NOW + HOUR, signalStates: [longState] },
+  );
+  const shortState = reversed.signalStateUpdates[0];
+  assert.equal(reversed.inserts[0].trend_at_entry, "bearish");
+  assert.equal(shortState.active_signal, "short");
+  assert.equal(shortState.active_trend, "bearish");
+  assert.equal(shortState.active_strength, 82);
+  assert.equal(shortState.active_tier, "A");
+
+  const bullishLive = rawAsset("neutral", {
+    outlook: {
+      ...rawAsset("neutral").outlook,
+      trend: "bullish",
+      strength: 41,
+      tier: "C",
+    },
+  });
+  const shownShort = episode.applySignalEpisode(bullishLive, shortState);
+  assert.equal(shownShort.outlook.trend, "bearish");
+  assert.equal(shownShort.outlook.strength, 82);
+  assert.equal(shownShort.outlook.tier, "A");
+
+  // 4. Closing the episode clears snapshot columns so live outlook resumes.
+  const closedState = episode.closeSignalEpisode(shortState, "short");
+  assert.equal(closedState.active_signal, null);
+  assert.equal(closedState.active_trend, null);
+  assert.equal(closedState.active_strength, null);
+  assert.equal(closedState.active_tier, null);
+  const sidewaysLive = rawAsset("neutral", {
+    outlook: {
+      ...rawAsset("neutral").outlook,
+      trend: "sideways",
+      strength: 29,
+      tier: "C",
+    },
+  });
+  const afterClose = episode.applySignalEpisode(sidewaysLive, closedState);
+  assert.equal(afterClose.signalStatus, "neutral");
+  assert.equal(afterClose.outlook.trend, "sideways");
+  assert.equal(afterClose.outlook.strength, 29);
+  assert.equal(afterClose.outlook.tier, "C");
+
+  // 5. Legacy row with null snapshot columns falls back honestly to live outlook (no blind hardcode).
+  const legacyShortState = {
+    ...shortState,
+    active_trend: null,
+    active_strength: null,
+    active_tier: null,
+  };
+  const shownLegacy = episode.applySignalEpisode(bullishLive, legacyShortState);
+  assert.equal(shownLegacy.outlook.signal, "short");
+  assert.equal(shownLegacy.outlook.trend, "bullish");
+  assert.equal(shownLegacy.outlook.strength, 41);
+  assert.equal(shownLegacy.outlook.tier, "C");
+});

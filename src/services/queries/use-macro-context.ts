@@ -7,6 +7,7 @@ import { closedCandlesForSignal, normalizeYahooCandles } from "@/core/market/can
 import { deriveSeasonality } from "@/core/engine/seasonality";
 import { calendarDate, nextCalendarCatalyst } from "@/features/economic-calendar/model/calendar";
 import { summarizeEtfFlows } from "@/features/market/model/etf-flows";
+import { computeAvgDailyTurnover } from "@/features/market/model/market-intelligence";
 import { getCurrencyCode } from "@/lib/country";
 import { BTC_HALVING_DATES, MSCI_INDEX_REVIEWS } from "@/constants/macro";
 import { ACCUMULATION } from "@/constants/signals";
@@ -70,6 +71,7 @@ export function useMacroContext(asset?: Pick<UnifiedAsset, "symbol" | "assetType
       return {
         seasonality: deriveSeasonality(candles, today.getUTCMonth(), today.getUTCFullYear()),
         flowCandles: closed.slice(-ACCUMULATION.WINDOW_DAYS),
+        avgDailyValue20d: computeAvgDailyTurnover(closed, 20),
       };
     },
   });
@@ -98,6 +100,8 @@ export function useMacroContext(asset?: Pick<UnifiedAsset, "symbol" | "assetType
       seasonality: daily?.seasonality ?? null,
       /** Closed Yahoo daily candles for the accumulation read (undefined while loading). */
       dailyCandles: daily?.flowCandles,
+      /** Trailing 20-session average daily traded value (price * volume). */
+      avgDailyValue20d: daily?.avgDailyValue20d ?? null,
       etfFlow: crypto && etf ? { asset: "BTC", ...etf } : null,
       halving: crypto ? { date: lastHalving, days: Math.floor((now - Date.parse(`${lastHalving}T00:00:00Z`)) / DAY_MS) } : null,
       msciReview: assetType === "id-stock" ? (MSCI_INDEX_REVIEWS.find((review) => review.effective >= today) ?? null) : null,

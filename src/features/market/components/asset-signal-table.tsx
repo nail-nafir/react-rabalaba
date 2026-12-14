@@ -73,6 +73,7 @@ import { useIdxContext } from "@/services/queries/use-idx-context";
 import { useUsContext } from "@/services/queries/use-us-context";
 import { enrichAsset } from "@/core/engine/enrichment";
 import type { AssetFilterType, UnifiedAsset } from "@/types/asset";
+import type { TrendDirection } from "@/types/market";
 import {
   DEFAULT_COMMODITY_TICKERS,
   DEFAULT_FOREX_TICKERS,
@@ -102,6 +103,19 @@ import { FilterGroup } from "@/components/shared/filter-group";
 const COMPACT_SIGNAL_BADGE_CLASSNAME =
   "rounded-md text-[10px] font-bold uppercase tracking-wider";
 
+const RIGHT_ALIGNED_MARKET_COLS = new Set([
+  "price",
+  "changePercent",
+  "volume",
+  "sparkline",
+]);
+
+const TREND_RANK: Record<TrendDirection, number> = {
+  bullish: 1,
+  sideways: 0,
+  bearish: -1,
+};
+
 function SortIcon<TData extends UnifiedAsset>({
   column,
 }: {
@@ -109,10 +123,12 @@ function SortIcon<TData extends UnifiedAsset>({
 }) {
   const isSorted = column.getIsSorted();
   if (isSorted === "asc")
-    return <ArrowUp className="h-3.5 w-3.5 text-primary" />;
+    return <ArrowUp className="h-3.5 w-3.5 text-primary" aria-hidden="true" />;
   if (isSorted === "desc")
-    return <ArrowDown className="h-3.5 w-3.5 text-primary" />;
-  return <ArrowUpDown className="h-3.5 w-3.5 opacity-50" />;
+    return (
+      <ArrowDown className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+    );
+  return <ArrowUpDown className="h-3.5 w-3.5 opacity-50" aria-hidden="true" />;
 }
 
 export function AssetSignalTable() {
@@ -365,8 +381,11 @@ export function AssetSignalTable() {
   ]);
 
   // /terminal/market?symbol=<SYMBOL>: one dialog for row clicks and shared URLs.
-  const { value: symbolParam, open: openSymbol, close: closeSymbol } =
-    useDialogParam("symbol");
+  const {
+    value: symbolParam,
+    open: openSymbol,
+    close: closeSymbol,
+  } = useDialogParam("symbol");
   const linkedAsset = symbolParam
     ? enrichedAssets.find((asset) => asset.symbol === symbolParam.toUpperCase())
     : undefined;
@@ -389,59 +408,49 @@ export function AssetSignalTable() {
         accessorKey: "symbol",
         header: ({ column }) => (
           <Button
+            type="button"
             variant="link"
+            aria-description="Sortable"
             onClick={() => column.toggleSorting()}
-            className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground hover:text-primary transition-colors p-0 hover:no-underline h-auto"
+            className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground hover:text-primary transition-colors p-0 hover:no-underline h-auto cursor-pointer"
           >
             {t("table.symbol")} <SortIcon column={column} />
           </Button>
         ),
         cell: ({ row }) => {
+          const assetTypeLabel = t(
+            `common.asset_types.${row.original.assetType.replaceAll("-", "_")}`,
+          );
           return (
             <div className="py-1">
-              <div className="font-bold text-sm tracking-tight text-foreground flex items-center gap-2">
+              <div className="font-bold text-sm tracking-tight text-foreground">
                 {row.original.symbol}
               </div>
-              <div className="text-xs truncate max-w-44 text-muted-foreground">
-                {row.original.name}
+              <div className="text-xs truncate max-w-36 xl:max-w-44 text-muted-foreground">
+                {row.original.name} · {assetTypeLabel}
               </div>
             </div>
           );
         },
       },
       {
-        accessorKey: "assetType",
-        header: () => (
-          <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            {t("table.type")}
-          </span>
-        ),
-        cell: ({ row }) => (
-          <span className="text-xs text-muted-foreground">
-            {t(
-              `common.asset_types.${row.original.assetType.replaceAll("-", "_")}`,
-            )}
-          </span>
-        ),
-      },
-      {
         accessorKey: "price",
         header: ({ column }) => (
           <Button
+            type="button"
             variant="link"
+            aria-description="Sortable"
             onClick={() => column.toggleSorting()}
-            className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground hover:text-primary transition-colors p-0 hover:no-underline h-auto"
+            className="ml-auto flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground hover:text-primary transition-colors p-0 hover:no-underline h-auto cursor-pointer"
           >
             {t("table.price")} <SortIcon column={column} />
           </Button>
         ),
-        cell: ({ row }) => {
-          return (
-            <span className="text-sm font-semibold">
-              {formatPrice(row.original.price, row.original.assetType)}
-            </span>
-          );
-        },
+        cell: ({ row }) => (
+          <div className="py-1 text-right text-sm font-semibold text-foreground tabular-nums">
+            {formatPrice(row.original.price, row.original.assetType)}
+          </div>
+        ),
       },
       {
         accessorKey: "changePercent",
@@ -449,9 +458,11 @@ export function AssetSignalTable() {
           <Tooltip>
             <TooltipTrigger asChild>
               <Button
+                type="button"
                 variant="link"
+                aria-description="Sortable"
                 onClick={() => column.toggleSorting()}
-                className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground hover:text-primary transition-colors p-0 hover:no-underline h-auto"
+                className="ml-auto flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground hover:text-primary transition-colors p-0 hover:no-underline h-auto cursor-pointer"
               >
                 {t("table.change")} <SortIcon column={column} />
               </Button>
@@ -461,90 +472,154 @@ export function AssetSignalTable() {
             </TooltipContent>
           </Tooltip>
         ),
-        cell: ({ row }) => {
-          return <PercentageChange value={row.original.changePercent} />;
-        },
+        cell: ({ row }) => (
+          <div className="text-right">
+            <PercentageChange value={row.original.changePercent} />
+          </div>
+        ),
       },
       {
         accessorKey: "volume",
-        header: () => (
-          <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            {t("table.volume")}
-          </span>
+        sortDescFirst: true,
+        header: ({ column }) => (
+          <Button
+            type="button"
+            variant="link"
+            aria-description="Sortable"
+            onClick={() => column.toggleSorting()}
+            className="ml-auto flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground hover:text-primary transition-colors p-0 hover:no-underline h-auto cursor-pointer"
+          >
+            {t("table.volume")} <SortIcon column={column} />
+          </Button>
         ),
-        cell: ({ row }) => {
-          return (
-            <span className="text-xs text-muted-foreground">
-              {formatVolume(row.original.volume)}
-            </span>
-          );
-        },
+        cell: ({ row }) => (
+          <div className="text-right text-xs font-medium text-muted-foreground tabular-nums">
+            {formatVolume(row.original.volume)}
+          </div>
+        ),
       },
       {
-        accessorKey: "trend",
-        header: () => (
-          <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            {t("table.trend")}
-          </span>
+        id: "trend",
+        accessorFn: (row) =>
+          row.outlook
+            ? TREND_RANK[row.outlook.trend] * 3 +
+              row.outlook.categoryScores.trend
+            : -5,
+        sortDescFirst: true,
+        header: ({ column }) => (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                type="button"
+                variant="link"
+                aria-description="Sortable"
+                onClick={() => column.toggleSorting()}
+                className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground hover:text-primary transition-colors p-0 hover:no-underline h-auto cursor-pointer"
+              >
+                {t("table.trend")} <SortIcon column={column} />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="top" className="max-w-60 leading-relaxed">
+              {t("table.trend_methodology")}
+            </TooltipContent>
+          </Tooltip>
         ),
-        cell: ({ row }) => {
-          return row.original.outlook ? (
+        cell: ({ row }) =>
+          row.original.outlook ? (
             <TrendIndicator trend={row.original.outlook.trend} />
           ) : (
             "-"
+          ),
+      },
+      {
+        id: "signal",
+        accessorFn: (row) => row.signalStatus,
+        sortFn: (a, b) => compareTerminalSignal(a.original, b.original),
+        // A string accessor would start ascending; the header cycle is ↓ → ↑ → off.
+        sortDescFirst: true,
+        header: ({ column }) => (
+          <Button
+            type="button"
+            variant="link"
+            aria-description="Sortable"
+            onClick={() => column.toggleSorting()}
+            className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground hover:text-primary transition-colors p-0 hover:no-underline h-auto cursor-pointer"
+          >
+            {t("table.signal")} <SortIcon column={column} />
+          </Button>
+        ),
+        cell: ({ row }) => {
+          if (!row.original.outlook) return "-";
+          const { signal } = row.original.outlook;
+          const { signalStatus } = row.original;
+          const colors = SIGNAL_COLORS[signal];
+          return (
+            <div className="py-1">
+              <Badge
+                variant="outline"
+                title={
+                  signalStatus === "pending" ||
+                  signalStatus === "blocked" ||
+                  signalStatus === "unavailable"
+                    ? t(`dialog.signal_${signalStatus}_note`)
+                    : undefined
+                }
+                className={cn(
+                  COMPACT_SIGNAL_BADGE_CLASSNAME,
+                  colors.bg,
+                  colors.text,
+                  colors.border,
+                )}
+              >
+                {t(
+                  signalStatus === "unavailable"
+                    ? "dialog.signal_unavailable"
+                    : SIGNAL_LABEL_KEYS[signal],
+                )}
+              </Badge>
+            </div>
           );
         },
       },
       {
         id: "strength",
         accessorFn: (row) => row.outlook?.strength,
+        sortDescFirst: true,
         header: ({ column }) => (
           <Button
+            type="button"
             variant="link"
+            aria-description="Sortable"
             onClick={() => column.toggleSorting()}
-            className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground hover:text-primary transition-colors p-0 hover:no-underline h-auto"
+            className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground hover:text-primary transition-colors p-0 hover:no-underline h-auto cursor-pointer"
           >
             {t("table.strength")} <SortIcon column={column} />
           </Button>
         ),
         cell: ({ row }) => {
-          const strength = row.original.outlook?.strength;
-          return strength !== undefined ? (
-            <StrengthBar value={strength} barWidth="w-16" />
-          ) : (
-            "-"
-          );
-        },
-      },
-      {
-        id: "tier",
-        accessorFn: (row) => row.outlook?.tier,
-        header: ({ column }) => (
-          <Button
-            variant="link"
-            onClick={() => column.toggleSorting()}
-            className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground hover:text-primary transition-colors p-0 hover:no-underline h-auto"
-          >
-            {t("table.grade")} <SortIcon column={column} />
-          </Button>
-        ),
-        cell: ({ row }) => {
           if (!row.original.outlook) return "-";
-          const { tier, suppressed } = row.original.outlook;
-          const colors = TIER_COLORS[tier];
+          const { strength, tier, suppressed } = row.original.outlook;
+          const tierColors = TIER_COLORS[tier];
           return (
-            <Badge
-              variant="outline"
-              title={suppressed ? t("table.suppressed_hint") : undefined}
-              className={cn(
-                "text-[10px] font-bold rounded-md",
-                colors.border,
-                colors.bg,
-                colors.text,
-              )}
-            >
-              {tier}
-            </Badge>
+            <div className="flex items-center gap-1.5 py-1 tabular-nums">
+              <StrengthBar
+                value={strength}
+                barWidth="w-12 xl:w-14"
+                className="gap-1.5 [&>span]:w-8 [&>span]:text-right"
+              />
+              <Badge
+                variant="outline"
+                title={suppressed ? t("table.suppressed_hint") : undefined}
+                className={cn(
+                  "min-w-5 justify-center rounded-md px-1.5 text-[10px] font-bold",
+                  tierColors.border,
+                  tierColors.bg,
+                  tierColors.text,
+                )}
+              >
+                {tier}
+              </Badge>
+            </div>
           );
         },
       },
@@ -559,9 +634,11 @@ export function AssetSignalTable() {
           <Tooltip>
             <TooltipTrigger asChild>
               <Button
+                type="button"
                 variant="link"
+                aria-description="Sortable"
                 onClick={() => column.toggleSorting()}
-                className="flex h-auto items-center gap-2 p-0 text-xs font-semibold uppercase tracking-wider text-muted-foreground transition-colors hover:text-primary hover:no-underline"
+                className="flex h-auto items-center gap-1.5 p-0 text-xs font-semibold uppercase tracking-wider text-muted-foreground transition-colors hover:text-primary hover:no-underline cursor-pointer"
               >
                 {t("table.successrate")} <SortIcon column={column} />
               </Button>
@@ -574,17 +651,17 @@ export function AssetSignalTable() {
         cell: ({ row }) => {
           const stat = successRateBySymbol[row.original.symbol];
           return (
-            <div className="py-1">
+            <div className="py-1 tabular-nums">
               {successRatesPending ? (
                 <div
                   className="flex items-center gap-2"
                   role="status"
                   aria-label={t("table.successrate_loading")}
                 >
-                  <Skeleton className="h-2 w-16 rounded-full" />
+                  <Skeleton className="h-2 w-12 xl:w-14 rounded-full" />
                   <div className="flex flex-col gap-1">
                     <Skeleton className="h-4 w-10" />
-                    <Skeleton className="h-3 w-16" />
+                    <Skeleton className="h-3 w-12" />
                   </div>
                 </div>
               ) : successRatesError ? (
@@ -604,61 +681,13 @@ export function AssetSignalTable() {
                 <SuccessRateBar
                   wins={stat?.wins ?? 0}
                   total={stat?.total ?? 0}
-                  barWidth="w-16"
+                  barWidth="w-12 xl:w-14"
                 />
               )}
             </div>
           );
         },
       },
-
-      {
-        id: "signal",
-        accessorFn: (row) => row.signalStatus,
-        sortFn: (a, b) => compareTerminalSignal(a.original, b.original),
-        // A string accessor would start ascending; the header cycle is ↓ → ↑ → off.
-        sortDescFirst: true,
-        header: ({ column }) => (
-          <Button
-            variant="link"
-            onClick={() => column.toggleSorting()}
-            className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground hover:text-primary transition-colors p-0 hover:no-underline h-auto"
-          >
-            {t("table.signal")} <SortIcon column={column} />
-          </Button>
-        ),
-        cell: ({ row }) => {
-          if (!row.original.outlook) return "-";
-          const signal = row.original.outlook.signal;
-          const { signalStatus } = row.original;
-          const colors = SIGNAL_COLORS[signal];
-          return (
-            <Badge
-              variant="outline"
-              title={
-                signalStatus === "pending" ||
-                signalStatus === "blocked" ||
-                signalStatus === "unavailable"
-                  ? t(`dialog.signal_${signalStatus}_note`)
-                  : undefined
-              }
-              className={cn(
-                COMPACT_SIGNAL_BADGE_CLASSNAME,
-                colors.bg,
-                colors.text,
-                colors.border,
-              )}
-            >
-              {t(
-                signalStatus === "unavailable"
-                  ? "dialog.signal_unavailable"
-                  : SIGNAL_LABEL_KEYS[signal],
-              )}
-            </Badge>
-          );
-        },
-      },
-
       {
         id: "sparkline",
         header: "",
@@ -666,8 +695,8 @@ export function AssetSignalTable() {
           <Sparkline
             className="flex w-full justify-end"
             values={row.original.quoteIndicators?.close}
-            width={64}
-            height={32}
+            width={60}
+            height={30}
           />
         ),
         enableSorting: false,
@@ -706,7 +735,10 @@ export function AssetSignalTable() {
       {/* Header section */}
       <div className="flex flex-row items-center justify-between gap-4">
         <div className="flex items-center gap-2">
-          <h2 className="text-sm font-semibold text-foreground uppercase tracking-wider">
+          <h2
+            id="market-screener-heading"
+            className="text-sm font-semibold text-foreground uppercase tracking-wider"
+          >
             {t("market.screener")}
           </h2>
           <Button
@@ -890,21 +922,48 @@ export function AssetSignalTable() {
         </div>
       </div>
 
-      <div className="rounded-md border overflow-hidden shadow-sm">
-        <Table>
+      <div
+        role="region"
+        aria-labelledby="market-screener-heading"
+        tabIndex={0}
+        className="rounded-md border overflow-x-auto shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring *:data-[slot=table-container]:overflow-visible"
+      >
+        <Table className="md:max-xl:[&_th:nth-child(4)]:hidden md:max-xl:[&_td:nth-child(4)]:hidden">
           <TableHeader className="bg-muted">
             {table.getHeaderGroups().map((headerGroup) => (
               <TableRow key={headerGroup.id} className="hover:bg-transparent">
-                {headerGroup.headers.map((header) => (
-                  <TableHead key={header.id}>
-                    {header.isPlaceholder
-                      ? null
-                      : flexRender(
-                          header.column.columnDef.header,
-                          header.getContext(),
-                        )}
-                  </TableHead>
-                ))}
+                {headerGroup.headers.map((header) => {
+                  const sorted = header.column.getIsSorted();
+                  const ariaSort =
+                    sorted === "asc"
+                      ? "ascending"
+                      : sorted === "desc"
+                        ? "descending"
+                        : undefined;
+                  const isRight = RIGHT_ALIGNED_MARKET_COLS.has(
+                    header.column.id,
+                  );
+                  const isSticky = header.column.id === "symbol";
+                  return (
+                    <TableHead
+                      key={header.id}
+                      scope="col"
+                      aria-sort={ariaSort}
+                      className={cn(
+                        isRight && "text-right",
+                        isSticky &&
+                          "max-md:sticky max-md:left-0 max-md:z-10 max-md:bg-muted",
+                      )}
+                    >
+                      {header.isPlaceholder
+                        ? null
+                        : flexRender(
+                            header.column.columnDef.header,
+                            header.getContext(),
+                          )}
+                    </TableHead>
+                  );
+                })}
               </TableRow>
             ))}
           </TableHeader>
@@ -984,7 +1043,7 @@ export function AssetSignalTable() {
               table.getRowModel().rows.map((row) => (
                 <TableRow
                   key={row.id}
-                  className="cursor-pointer hover:bg-muted/50 active:bg-muted/80 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                  className="group/row cursor-pointer hover:bg-muted/50 active:bg-muted/80 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
                   role="button"
                   tabIndex={0}
                   aria-label={t("common.analyze_symbol", {
@@ -998,11 +1057,27 @@ export function AssetSignalTable() {
                     }
                   }}
                 >
-                  {row.getAllCells().map((cell) => (
-                    <TableCell key={cell.id}>
-                      {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                    </TableCell>
-                  ))}
+                  {row.getAllCells().map((cell) => {
+                    const isRight = RIGHT_ALIGNED_MARKET_COLS.has(
+                      cell.column.id,
+                    );
+                    const isSticky = cell.column.id === "symbol";
+                    return (
+                      <TableCell
+                        key={cell.id}
+                        className={cn(
+                          isRight && "text-right",
+                          isSticky &&
+                            "max-md:sticky max-md:left-0 max-md:z-10 max-md:bg-background max-md:group-hover/row:bg-muted",
+                        )}
+                      >
+                        {flexRender(
+                          cell.column.columnDef.cell,
+                          cell.getContext(),
+                        )}
+                      </TableCell>
+                    );
+                  })}
                 </TableRow>
               ))
             )}

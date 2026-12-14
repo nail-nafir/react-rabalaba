@@ -107,29 +107,42 @@ const CLOSED_ONLY_PNL: PnlFilter[] = [
   "reversal_loss",
 ];
 
-function SortIcon({ column }: { column: Column<DataTableFeatures, FollowedTrade, unknown> }) {
+const RIGHT_ALIGNED_JOURNAL_COLS = new Set(["lastPrice", "pnl"]);
+
+function SortIcon({
+  column,
+}: {
+  column: Column<DataTableFeatures, FollowedTrade, unknown>;
+}) {
   const isSorted = column.getIsSorted();
   if (isSorted === "asc")
-    return <ArrowUp className="h-3.5 w-3.5 text-primary" />;
+    return <ArrowUp className="h-3.5 w-3.5 text-primary" aria-hidden="true" />;
   if (isSorted === "desc")
-    return <ArrowDown className="h-3.5 w-3.5 text-primary" />;
-  return <ArrowUpDown className="h-3.5 w-3.5 opacity-50" />;
+    return <ArrowDown className="h-3.5 w-3.5 text-primary" aria-hidden="true" />;
+  return <ArrowUpDown className="h-3.5 w-3.5 opacity-50" aria-hidden="true" />;
 }
 
 function SortButton({
   label,
   column,
   tooltip,
+  align = "left",
 }: {
   label: string;
   column: Column<DataTableFeatures, FollowedTrade, unknown>;
   tooltip?: string;
+  align?: "left" | "right";
 }) {
   const btn = (
     <Button
+      type="button"
       variant="link"
+      aria-description="Sortable"
       onClick={() => column.toggleSorting()}
-      className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground hover:text-primary transition-colors p-0 hover:no-underline h-auto"
+      className={cn(
+        "flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground hover:text-primary transition-colors p-0 hover:no-underline h-auto cursor-pointer",
+        align === "right" && "ml-auto",
+      )}
     >
       {label} <SortIcon column={column} />
     </Button>
@@ -186,9 +199,8 @@ export function FollowHistoryTable({
   const progressRef = useRef<Record<string, FollowProgress>>({});
   progressRef.current = progressByTradeId;
 
-  // Journal rows need the historical snapshot at that trade's point in time,
-  // not the symbol's current aggregate. Kept in a ref so the memoized columns
-  // read fresh stats without being recreated — same reason as prices/progress.
+  // Historical win rate snapshot at each trade's point in time, stored in a ref
+  // so memoized column defs stay stable across refetches.
   const winrateByTradeId = useMemo(
     () => buildTradeWinrateSnapshots([...openTrades, ...history]),
     [openTrades, history],
@@ -320,10 +332,13 @@ export function FollowHistoryTable({
           const nowSec = Date.now() / 1000;
 
           return (
-            <div className="py-1 flex flex-col items-start text-xs gap-1 leading-none">
+            <div className="py-1 flex flex-col items-start text-xs gap-1 leading-none tabular-nums">
               {/* Row 1: entry date */}
               <div className="text-foreground flex items-center gap-1 font-medium">
-                <LogIn className="h-3 w-3 text-foreground shrink-0" />
+                <LogIn
+                  className="h-3 w-3 text-foreground shrink-0"
+                  aria-hidden="true"
+                />
                 <span>{formatDayMonth(entrySec, i18n.language)}</span>
                 <span className="text-muted-foreground/40">•</span>
                 <span className="text-[10px] font-normal text-muted-foreground/75">
@@ -331,10 +346,13 @@ export function FollowHistoryTable({
                 </span>
               </div>
 
-              {/* Row 2: close date (emerald/rose) or live now (amber) */}
+              {/* Row 2: close date or live now (amber) */}
               {closeSec != null ? (
                 <div className="text-muted-foreground flex items-center gap-1 font-medium">
-                  <LogOut className="h-3 w-3 text-muted-foreground shrink-0" />
+                  <LogOut
+                    className="h-3 w-3 text-muted-foreground shrink-0"
+                    aria-hidden="true"
+                  />
                   <span>{formatDayMonth(closeSec, i18n.language)}</span>
                   <span className="text-muted-foreground/40">•</span>
                   <span className="text-[10px] font-normal opacity-75">
@@ -343,7 +361,10 @@ export function FollowHistoryTable({
                 </div>
               ) : (
                 <div className="text-amber-400 flex items-center gap-1 font-medium">
-                  <Hourglass className="h-3 w-3 text-amber-400 shrink-0" />
+                  <Hourglass
+                    className="h-3 w-3 text-amber-400 shrink-0"
+                    aria-hidden="true"
+                  />
                   <span>{formatDayMonth(nowSec, i18n.language)}</span>
                   <span className="text-amber-500/40">•</span>
                   <span className="text-[10px] font-normal opacity-75">
@@ -361,33 +382,20 @@ export function FollowHistoryTable({
           <SortButton label={t("table.symbol")} column={column} />
         ),
         cell: ({ row }) => {
+          const assetTypeLabel = t(
+            `common.asset_types.${row.original.assetType.replaceAll("-", "_")}`,
+          );
           return (
             <div className="py-1">
               <div className="font-bold text-sm tracking-tight text-foreground">
                 {row.original.symbol}
               </div>
-              <div className="text-xs truncate max-w-50 text-muted-foreground">
-                {row.original.name}
+              <div className="text-xs truncate max-w-32 xl:max-w-44 text-muted-foreground">
+                {row.original.name} · {assetTypeLabel}
               </div>
             </div>
           );
         },
-      },
-      {
-        accessorKey: "assetType",
-        enableSorting: false,
-        header: () => (
-          <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            {t("table.type")}
-          </span>
-        ),
-        cell: ({ row }) => (
-          <span className="text-xs text-muted-foreground">
-            {t(
-              `common.asset_types.${row.original.assetType.replaceAll("-", "_")}`,
-            )}
-          </span>
-        ),
       },
       {
         id: "lastPrice",
@@ -400,6 +408,7 @@ export function FollowHistoryTable({
             label={t("table.price")}
             column={column}
             tooltip={t("table.price_methodology")}
+            align="right"
           />
         ),
         cell: ({ row }) => {
@@ -410,11 +419,6 @@ export function FollowHistoryTable({
           // Row 2 value: close price if done, live price if open.
           const secondPrice = isClosed ? tr.closePrice : livePrice;
 
-          // Color for row 2:
-          // - closed -> text-muted-foreground (gray, like closed date)
-          // - open -> dynamic: green (emerald) if floating profit, red (rose) if
-          //   floating loss, and neutral text-foreground (matching row 1) when
-          //   the live price still equals the entry — no direction to show yet.
           let secondColor = "text-muted-foreground";
           if (!isClosed && secondPrice != null) {
             const { pct } = computePnl(tr, secondPrice);
@@ -427,31 +431,59 @@ export function FollowHistoryTable({
           }
 
           return (
-            <div className="py-1 flex flex-col items-start text-xs gap-1 leading-none">
+            <div className="py-1 flex flex-col items-end text-xs gap-1 leading-none tabular-nums">
               {/* Row 1: entry price */}
-              <div className="text-foreground flex items-center gap-1 font-medium">
-                <LogIn className="h-3 w-3 text-foreground shrink-0" />
+              <div className="text-foreground flex items-center justify-end gap-1 font-medium">
                 <span>{formatPrice(tr.entryPrice, tr.assetType)}</span>
+                <LogIn
+                  className="h-3 w-3 text-foreground shrink-0"
+                  aria-hidden="true"
+                />
               </div>
 
               {/* Row 2: close or live price */}
               <div
                 className={cn(
-                  "flex items-center gap-1 font-medium",
+                  "flex items-center justify-end gap-1 font-medium",
                   secondColor,
                 )}
               >
-                {isClosed ? (
-                  <LogOut className={cn("h-3 w-3 shrink-0", secondColor)} />
-                ) : (
-                  <Hourglass className={cn("h-3 w-3 shrink-0", secondColor)} />
-                )}
                 <span>
                   {secondPrice != null
                     ? formatPrice(secondPrice, tr.assetType)
-                    : "—"}
+                    : "-"}
                 </span>
+                {isClosed ? (
+                  <LogOut
+                    className={cn("h-3 w-3 shrink-0", secondColor)}
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <Hourglass
+                    className={cn("h-3 w-3 shrink-0", secondColor)}
+                    aria-hidden="true"
+                  />
+                )}
               </div>
+            </div>
+          );
+        },
+      },
+      {
+        accessorKey: "signal",
+        header: ({ column }) => (
+          <SortButton label={t("table.signal")} column={column} />
+        ),
+        cell: ({ row }) => {
+          const c = SIGNAL_COLORS[row.original.signal];
+          return (
+            <div className="py-1">
+              <Badge
+                variant="outline"
+                className={cn(BADGE_CLASS, c.bg, c.text, c.border)}
+              >
+                {t(SIGNAL_LABEL_KEYS[row.original.signal])}
+              </Badge>
             </div>
           );
         },
@@ -459,35 +491,34 @@ export function FollowHistoryTable({
       {
         id: "strength",
         accessorFn: (tr) => tr.strengthAtEntry,
+        sortDescFirst: true,
         header: ({ column }) => (
           <SortButton label={t("table.strength")} column={column} />
         ),
-        cell: ({ row }) => (
-          <StrengthBar value={row.original.strengthAtEntry} barWidth="w-16" />
-        ),
-      },
-      {
-        id: "grade",
-        accessorFn: (tr) => tr.grade ?? "",
-        header: ({ column }) => (
-          <SortButton label={t("table.grade")} column={column} />
-        ),
         cell: ({ row }) => {
           const grade = row.original.grade;
-          if (!grade) return "—";
-          const c = TIER_COLORS[grade];
+          const gc = grade ? TIER_COLORS[grade] : null;
           return (
-            <Badge
-              variant="outline"
-              className={cn(
-                "text-[10px] font-bold rounded-md",
-                c.border,
-                c.bg,
-                c.text,
+            <div className="flex items-center gap-1.5 py-1 tabular-nums">
+              <StrengthBar
+                value={row.original.strengthAtEntry}
+                barWidth="w-12 xl:w-14"
+                className="gap-1.5 [&>span]:w-8 [&>span]:text-right"
+              />
+              {grade && gc && (
+                <Badge
+                  variant="outline"
+                  className={cn(
+                    "min-w-5 justify-center rounded-md px-1.5 text-[10px] font-bold",
+                    gc.border,
+                    gc.bg,
+                    gc.text,
+                  )}
+                >
+                  {grade}
+                </Badge>
               )}
-            >
-              {grade}
-            </Badge>
+            </div>
           );
         },
       },
@@ -496,8 +527,9 @@ export function FollowHistoryTable({
         id: "successrate",
         accessorFn: (tr) => {
           const s = winrateRef.current[tr.id];
-          return s && s.total > 0 ? s.wins / s.total : -1;
+          return s && s.total > 0 ? s.wins / s.total : undefined;
         },
+        sortUndefined: "last",
         header: ({ column }) => (
           <SortButton
             label={t("journal.col_successrate")}
@@ -508,33 +540,13 @@ export function FollowHistoryTable({
         cell: ({ row }) => {
           const s = winrateRef.current[row.original.id];
           return (
-            <div className="py-1">
+            <div className="py-1 tabular-nums">
               <SuccessRateBar
                 wins={s?.wins ?? 0}
                 total={s?.total ?? 0}
-                barWidth="w-16"
+                barWidth="w-12 xl:w-14"
               />
             </div>
-          );
-        },
-      },
-      {
-        accessorKey: "signal",
-        enableSorting: false,
-        header: () => (
-          <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            {t("table.signal")}
-          </span>
-        ),
-        cell: ({ row }) => {
-          const c = SIGNAL_COLORS[row.original.signal];
-          return (
-            <Badge
-              variant="outline"
-              className={cn(BADGE_CLASS, c.bg, c.text, c.border)}
-            >
-              {t(SIGNAL_LABEL_KEYS[row.original.signal])}
-            </Badge>
           );
         },
       },
@@ -552,17 +564,17 @@ export function FollowHistoryTable({
             label={t("journal.col_pnl")}
             column={column}
             tooltip={t("journal.col_pnl_methodology")}
+            align="right"
           />
         ),
         cell: ({ row }) => {
           const tr = row.original;
-          // Open → LIVE P/L (current price vs entry); closed → realized.
           const price =
             tr.status === "open"
               ? livePriceRef.current[tr.symbol]
               : (tr.closePrice ?? tr.entryPrice);
           if (price == null) {
-            return <span className="text-muted-foreground">—</span>;
+            return <span className="text-muted-foreground">-</span>;
           }
           const { pct, r } = computePnl(tr, price);
           const pnlTone = r > 0 ? "profit" : r < 0 ? "loss" : "flat";
@@ -572,17 +584,14 @@ export function FollowHistoryTable({
               : pnlTone === "loss"
                 ? PALETTE.negative.textStrong
                 : PALETTE.neutral.textStrong;
-          // Target progress lives with P&L: the magnitude (%/R) + which TP/SL was
-          // hit together = the full "how did this trade perform" picture. Open →
-          // live milestone (ref, off candles); closed → stored.
           const progress =
             tr.status === "open"
               ? (progressRef.current[tr.id] ??
                 deriveFollowProgress(tr, tr.entryPrice))
               : deriveFollowProgress(tr, tr.closePrice ?? tr.entryPrice);
           return (
-            <div className="py-1 flex flex-col items-start gap-1 leading-none">
-              <div className="flex items-baseline gap-1">
+            <div className="py-1 flex flex-col items-end gap-1 leading-none tabular-nums">
+              <div className="flex items-baseline justify-end gap-1">
                 <span
                   className={cn(
                     "text-sm font-bold tracking-tight leading-none",
@@ -629,7 +638,6 @@ export function FollowHistoryTable({
           </span>
         ),
         cell: ({ row }) => (
-          // Lifecycle only — outcome (TP/SL + P&L) lives in the Performa column.
           <div className="py-1">
             <LifecycleBadge open={row.original.status === "open"} />
           </div>
@@ -664,7 +672,10 @@ export function FollowHistoryTable({
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <h2 className="text-sm font-semibold text-foreground uppercase tracking-wider">
+          <h2
+            id="journal-transactions-heading"
+            className="text-sm font-semibold text-foreground uppercase tracking-wider"
+          >
             {t("journal.transactions")}
           </h2>
           <Button
@@ -747,21 +758,48 @@ export function FollowHistoryTable({
       </div>
 
       {/* Table */}
-      <div className="rounded-md border overflow-hidden shadow-sm">
-        <Table>
+      <div
+        role="region"
+        aria-labelledby="journal-transactions-heading"
+        tabIndex={0}
+        className="rounded-md border overflow-x-auto shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&>[data-slot=table-container]]:overflow-visible"
+      >
+        <Table className="md:max-xl:[&_th]:px-1.5 md:max-xl:[&_td]:px-1.5">
           <TableHeader className="bg-muted">
             {table.getHeaderGroups().map((headerGroup) => (
               <TableRow key={headerGroup.id} className="hover:bg-transparent">
-                {headerGroup.headers.map((header) => (
-                  <TableHead key={header.id}>
-                    {header.isPlaceholder
-                      ? null
-                      : flexRender(
-                          header.column.columnDef.header,
-                          header.getContext(),
-                        )}
-                  </TableHead>
-                ))}
+                {headerGroup.headers.map((header) => {
+                  const sorted = header.column.getIsSorted();
+                  const ariaSort =
+                    sorted === "asc"
+                      ? "ascending"
+                      : sorted === "desc"
+                        ? "descending"
+                        : undefined;
+                  const isRight = RIGHT_ALIGNED_JOURNAL_COLS.has(
+                    header.column.id,
+                  );
+                  const isSticky = header.column.id === "symbol";
+                  return (
+                    <TableHead
+                      key={header.id}
+                      scope="col"
+                      aria-sort={ariaSort}
+                      className={cn(
+                        isRight && "text-right",
+                        isSticky &&
+                          "max-md:sticky max-md:left-0 max-md:z-10 max-md:bg-muted",
+                      )}
+                    >
+                      {header.isPlaceholder
+                        ? null
+                        : flexRender(
+                            header.column.columnDef.header,
+                            header.getContext(),
+                          )}
+                    </TableHead>
+                  );
+                })}
               </TableRow>
             ))}
           </TableHeader>
@@ -797,7 +835,7 @@ export function FollowHistoryTable({
               table.getRowModel().rows.map((row) => (
                 <TableRow
                   key={row.id}
-                  className="cursor-pointer hover:bg-muted/50 active:bg-muted/80 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                  className="group/row cursor-pointer hover:bg-muted/50 active:bg-muted/80 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
                   role="button"
                   tabIndex={0}
                   aria-label={`${t("journal.view_detail")} ${row.original.symbol}`}
@@ -809,14 +847,27 @@ export function FollowHistoryTable({
                     }
                   }}
                 >
-                  {row.getAllCells().map((cell) => (
-                    <TableCell key={cell.id}>
-                      {flexRender(
-                        cell.column.columnDef.cell,
-                        cell.getContext(),
-                      )}
-                    </TableCell>
-                  ))}
+                  {row.getAllCells().map((cell) => {
+                    const isRight = RIGHT_ALIGNED_JOURNAL_COLS.has(
+                      cell.column.id,
+                    );
+                    const isSticky = cell.column.id === "symbol";
+                    return (
+                      <TableCell
+                        key={cell.id}
+                        className={cn(
+                          isRight && "text-right",
+                          isSticky &&
+                            "max-md:sticky max-md:left-0 max-md:z-10 max-md:bg-background max-md:group-hover/row:bg-muted",
+                        )}
+                      >
+                        {flexRender(
+                          cell.column.columnDef.cell,
+                          cell.getContext(),
+                        )}
+                      </TableCell>
+                    );
+                  })}
                 </TableRow>
               ))
             )}

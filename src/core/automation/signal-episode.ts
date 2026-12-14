@@ -1,7 +1,9 @@
 import { canonicalTimeframe } from "@/constants/timeframes";
 import type { FollowSignal } from "@/constants/taxonomy/status";
 import type { SignalDirection } from "@/constants/taxonomy/signal";
+import type { SignalTier } from "@/constants/taxonomy/tier";
 import type { TradingPlan, UnifiedAsset } from "@/types/asset";
+import type { TrendDirection } from "@/types/market";
 import type {
   JournalSignalStateRow,
   JournalSignalStateUpsert,
@@ -49,6 +51,30 @@ export function signalEpisodeKey(symbol: string, timeframe?: string): string {
   return `${symbol}|${canonicalTimeframe(timeframe)}`;
 }
 
+/** Natural engine calculation snapshot captured when a signal episode opens. */
+export interface ActiveEpisodeSnapshot {
+  trend?: TrendDirection | null;
+  strength?: number | null;
+  tier?: SignalTier | null;
+}
+
+function validTrend(value: unknown): value is TrendDirection {
+  return value === "bullish" || value === "bearish" || value === "sideways";
+}
+
+function validStrength(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isFinite(value) &&
+    value >= 0 &&
+    value <= 100
+  );
+}
+
+function validTier(value: unknown): value is SignalTier {
+  return value === "A" || value === "B" || value === "C";
+}
+
 function iso(value?: number): string | null {
   return typeof value === "number" && Number.isFinite(value)
     ? new Date(value).toISOString()
@@ -78,12 +104,18 @@ export function observeSignalEpisode(
 ): JournalSignalStateUpsert {
   if (current && !isUsableObservation(current, asset, now)) return current;
   const raw = asset.outlook?.signal ?? "neutral";
-  const keepActiveEpisode = current?.active_signal != null;
+  const activeSignal = current?.active_signal ?? null;
+  const keepActiveEpisode = activeSignal != null;
   const plan = asset.tradingPlan;
   return {
     symbol: asset.symbol,
     timeframe: canonicalTimeframe(asset.timeframe),
-    active_signal: current?.active_signal ?? null,
+    active_signal: activeSignal,
+    active_trend: keepActiveEpisode ? (current?.active_trend ?? null) : null,
+    active_strength: keepActiveEpisode
+      ? (current?.active_strength ?? null)
+      : null,
+    active_tier: keepActiveEpisode ? (current?.active_tier ?? null) : null,
     blocked_signal:
       raw === "neutral" ? null : (current?.blocked_signal ?? null),
     last_raw_signal: raw,
@@ -124,14 +156,30 @@ export function closeSignalEpisode(
   state: JournalSignalStateUpsert,
   signal: FollowSignal,
 ): JournalSignalStateUpsert {
-  return { ...state, active_signal: null, blocked_signal: signal };
+  return {
+    ...state,
+    active_signal: null,
+    active_trend: null,
+    active_strength: null,
+    active_tier: null,
+    blocked_signal: signal,
+  };
 }
 
 export function activateSignalEpisode(
   state: JournalSignalStateUpsert,
   signal: FollowSignal,
+  snapshot: ActiveEpisodeSnapshot = {},
 ): JournalSignalStateUpsert {
-  return { ...state, active_signal: signal };
+  return {
+    ...state,
+    active_signal: signal,
+    active_trend: validTrend(snapshot.trend) ? snapshot.trend : null,
+    active_strength: validStrength(snapshot.strength)
+      ? Math.round(snapshot.strength)
+      : null,
+    active_tier: validTier(snapshot.tier) ? snapshot.tier : null,
+  };
 }
 
 function episodePlan(state: JournalSignalStateRow): TradingPlan | null {
@@ -198,6 +246,21 @@ export function applySignalEpisode(
   }
   const signal: SignalDirection =
     signalStatus === "active" ? state!.active_signal! : "neutral";
+  const trend: TrendDirection | undefined = asset.outlook
+    ? signalStatus === "active" && validTrend(state?.active_trend)
+      ? state.active_trend
+      : asset.outlook.trend
+    : undefined;
+  const strength: number | undefined = asset.outlook
+    ? signalStatus === "active" && validStrength(state?.active_strength)
+      ? state.active_strength
+      : asset.outlook.strength
+    : undefined;
+  const tier: SignalTier | undefined = asset.outlook
+    ? signalStatus === "active" && validTier(state?.active_tier)
+      ? state.active_tier
+      : asset.outlook.tier
+    : undefined;
   return {
     ...asset,
     signalStatus,
@@ -205,6 +268,9 @@ export function applySignalEpisode(
       ? {
           ...asset.outlook,
           signal,
+          trend: trend!,
+          strength: strength!,
+          tier: tier!,
           suppressed: signalStatus === "neutral" && asset.outlook.suppressed,
         }
       : null,

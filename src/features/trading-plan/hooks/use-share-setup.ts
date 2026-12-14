@@ -9,14 +9,20 @@ import {
   shareOrDownloadPng,
   SHARE_CARD_SIZE,
 } from "@/features/trading-plan/model/share-card";
-import type { ChartMarker } from "@/features/trading-plan/model/trade-setup-model";
+import type {
+  ChartMarker,
+  RunnerLadder,
+} from "@/features/trading-plan/model/trade-setup-model";
+import type { ChartTimeframe } from "@/features/trading-plan/model/chart-indicators";
 import type { TradingPlan, AssetType, SignalDirection } from "@/types/asset";
+import type { TrendDirection } from "@/types/market";
 import type { NormalizedYahooCandle } from "@/core/market/candles";
 
 interface ShareSetupOptions {
   symbol: string;
   name: string;
   signal: SignalDirection;
+  trend?: TrendDirection;
   strength: number;
   /** Signal tier (A/B/C) shown as the grade badge. */
   grade?: string;
@@ -34,6 +40,22 @@ interface ShareSetupOptions {
   pnlR?: number;
   /** Entry/close annotations to plot on the share card (journal/position). */
   markers?: ChartMarker[];
+  /** Live chart timeframe, viewport & overlay toggles so Share PNG matches screen. */
+  timeframe?: ChartTimeframe;
+  viewport?: { start: number; span: number } | null;
+  changePercent?: number;
+  runner?: RunnerLadder;
+  showRibbon?: boolean;
+  showKeyLevels?: boolean;
+  showEma20?: boolean;
+  showEma50?: boolean;
+  showEma200?: boolean;
+  showBollingerBands?: boolean;
+  showVolume?: boolean;
+  showRsi?: boolean;
+  showStochRsi?: boolean;
+  showZones?: boolean;
+  showGrid?: boolean;
 }
 
 export function useShareSetup() {
@@ -45,6 +67,7 @@ export function useShareSetup() {
       symbol,
       name,
       signal,
+      trend,
       strength,
       grade,
       currentPrice,
@@ -58,6 +81,21 @@ export function useShareSetup() {
       pnlPct,
       pnlR,
       markers,
+      timeframe,
+      viewport,
+      changePercent,
+      runner,
+      showRibbon,
+      showKeyLevels,
+      showEma20,
+      showEma50,
+      showEma200,
+      showBollingerBands,
+      showVolume,
+      showRsi,
+      showStochRsi,
+      showZones,
+      showGrid,
     } = options;
 
     if (!tradingPlan || !symbol) return;
@@ -72,6 +110,7 @@ export function useShareSetup() {
       const shareMeta = {
         symbol,
         name,
+        trend,
         strength,
         grade,
         currentPrice,
@@ -85,6 +124,21 @@ export function useShareSetup() {
         pnlR,
         locale: i18n.language,
         markers,
+        timeframe,
+        viewport,
+        changePercent,
+        runner,
+        showRibbon,
+        showKeyLevels,
+        showEma20,
+        showEma50,
+        showEma200,
+        showBollingerBands,
+        showVolume,
+        showRsi,
+        showStochRsi,
+        showZones,
+        showGrid,
       };
       const svg = buildShareCardSvg(model, shareMeta, t);
       const blob = await svgToPngBlob(
