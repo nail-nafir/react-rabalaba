@@ -142,7 +142,7 @@ useSignalEpisodeStates → applySignalEpisode per simbol dan canonicalTimeframe.
 4. TP1–3 = entri ± r×(RR+k) dengan k = 0, 1, 2 (LONG +, SHORT −).
 5. LONG saham AS 100, ATR 2, swing 98,5–109 → buffer 0,5, SL min(97, 98) = 97, r = 3, RR = 9/3, TP 109/112/115.
 
-- `risk-calculator.tsx` memakai 104 lilin simulasi. Ganti USD/IDR mereset contoh tanpa konversi. Modal, risiko dan harga positif. LONG `SL < entri < TP`, SHORT terbalik.
+- `risk-calculator.tsx` memakai 104 lilin simulasi. Ganti USD/IDR mereset contoh tanpa konversi. Modal, risiko dan harga positif. Input IDR: titik ribuan valid, koma desimal. LONG `SL < entri < TP`, SHORT terbalik.
 - calculateTradingMetrics → unit = modal × risiko% / 100 / r, RR = abs(TP−entri)/r. Impas tanpa biaya 100/(1+RR) persen.
 - Contoh kalkulator. Modal 1.000, risiko 1%, entri/SL/TP 100/95/115 → 2 unit senilai 200, potensi laba 30, impas 25%. Setelah n rugi beruntun tersisa `modal × (1−f)^n`, fraksi risiko f dibatasi 0–0,99.
 

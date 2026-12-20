@@ -62,16 +62,27 @@ export function defaultCapitalForCurrency(currency: CalculatorCurrency): number 
 }
 
 /**
- * Parses user-entered decimal strings cleanly without throwing NaN on empty or
- * partially typed values. Accepts dot or comma as decimal separator when a
- * single separator is used, and ignores thousand separators cleanly.
+ * IDR uses validated dot grouping and a decimal comma. USD retains its
+ * existing decimal-input behavior. Invalid drafts resolve to zero.
  */
-export function parseCalculatorNumber(raw: string): number {
-  const trimmed = raw.trim().replace(/\s+/g, "");
-  if (!trimmed) return 0;
-  const normalized = trimmed.includes(".")
-    ? trimmed.replace(/,/g, "")
-    : trimmed.replace(/,/g, ".");
+export function parseCalculatorNumber(
+  raw: string,
+  currency: CalculatorCurrency = "USD",
+): number {
+  const trimmed = raw.trim();
+  if (currency === "IDR") {
+    if (!/^(?:\d+|[1-9]\d{0,2}(?:\.\d{3})+)(?:,\d*)?$/.test(trimmed)) {
+      return 0;
+    }
+    const parsed = Number(trimmed.replace(/\./g, "").replace(",", "."));
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+
+  const compact = trimmed.replace(/\s+/g, "");
+  if (!compact) return 0;
+  const normalized = compact.includes(".")
+    ? compact.replace(/,/g, "")
+    : compact.replace(/,/g, ".");
   const parsed = Number(normalized);
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
 }

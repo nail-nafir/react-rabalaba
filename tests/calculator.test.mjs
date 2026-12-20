@@ -373,6 +373,36 @@ test("buildCalculatorViewModel, canvas geometry, drag clamping, and compounding 
   }
 });
 
+test("IDR capital and price grouping leave position sizing unchanged", async () => {
+  const { buildCalculatorViewModel, parseCalculatorNumber } = await load(
+    "/src/features/learn/model/calculator-model.ts",
+  );
+  const calculate = (capital, entry, stop, target) =>
+    buildCalculatorViewModel({
+      accountBalance: parseCalculatorNumber(capital, "IDR"),
+      riskPercent: 1,
+      entryPrice: parseCalculatorNumber(entry, "IDR"),
+      stopLossPrice: parseCalculatorNumber(stop, "IDR"),
+      targetPrice: parseCalculatorNumber(target, "IDR"),
+    });
+
+  const plain = calculate("100000", "2500", "2400", "2800");
+  const grouped = calculate("100.000", "2.500", "2.400", "2.800");
+  assert.equal(grouped.canCalculate, true);
+  assert.equal(grouped.maxRiskDollar, 1000);
+  assert.equal(grouped.totalPositionValue, 25000);
+  assert.deepEqual(grouped, plain);
+
+  assert.equal(parseCalculatorNumber("1.000.000", "IDR"), 1000000);
+  assert.equal(parseCalculatorNumber("1.234,56", "IDR"), 1234.56);
+  assert.equal(parseCalculatorNumber("100,5", "IDR"), 100.5);
+  for (const invalid of ["", "-5", "12.34", "1.00.000", "1,000.25", "1 00"]) {
+    assert.equal(parseCalculatorNumber(invalid, "IDR"), 0, invalid);
+  }
+  assert.equal(parseCalculatorNumber("100.000", "USD"), 100);
+  assert.equal(parseCalculatorNumber("10,000.25", "USD"), 10000.25);
+});
+
 test("RiskCalculator renders PriceActionChart, Order Ticket, and Drawdown Stress in ID and EN", async () => {
   const { RiskCalculator } = await load(
     "/src/features/learn/components/risk-calculator.tsx",

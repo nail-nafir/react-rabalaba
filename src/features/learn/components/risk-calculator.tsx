@@ -166,7 +166,7 @@ export const RiskCalculator: React.FC<RiskCalculatorProps> = ({
     field: "entry" | "sl" | "tp",
     raw: string,
   ) => {
-    const numeric = parseCalculatorNumber(raw);
+    const numeric = parseCalculatorNumber(raw, currency);
     setActivePreset(null);
 
     const nextEntry = field === "entry" ? numeric : entryPrice;
@@ -480,7 +480,7 @@ export const RiskCalculator: React.FC<RiskCalculatorProps> = ({
                   onChange={(e) => {
                     const raw = e.target.value;
                     setCapitalInput(raw);
-                    setAccountBalance(parseCalculatorNumber(raw));
+                    setAccountBalance(parseCalculatorNumber(raw, currency));
                   }}
                   className="h-9 pl-8 text-sm font-bold tabular-nums"
                 />
