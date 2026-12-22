@@ -33,7 +33,7 @@ export function terminalReader(context: ChatContext, signal: AbortSignal) {
         Authorization: context.request.headers.get("Authorization")!,
       },
       signal: AbortSignal.any([signal, AbortSignal.timeout(6000)]),
-      redirect: "error",
+      redirect: "manual",
     });
     if (!response.ok) throw new Error("Terminal data unavailable");
     const data: unknown = await response.json();

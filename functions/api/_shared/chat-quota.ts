@@ -38,7 +38,7 @@ export async function claimInference(context: ChatContext, signal: AbortSignal) 
     },
     body: "{}",
     signal: AbortSignal.any([signal, AbortSignal.timeout(6000)]),
-    redirect: "error",
+    redirect: "manual",
   });
   if (!response.ok) throw new Error("Sensei quota unavailable");
   const granted: unknown = await response.json();

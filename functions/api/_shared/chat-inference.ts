@@ -247,7 +247,9 @@ export async function* completionEvents(
 
 function inferenceErrorCode(error: unknown): ChatStreamErrorCode {
   const details = errorDetails(error);
-  if (details.status === 429 || /^(rate|3036|3040|4006)$/.test(details.code) || /\b(?:3036|3040|4006)\b/.test(details.message)) return "rate";
+  // Workers AI also returns HTTP 429 when the model is temporarily at capacity.
+  if (details.code === "3040" || /\b3040\b/.test(details.message)) return "unavailable";
+  if (details.status === 429 || /^(rate|3036|4006)$/.test(details.code) || /\b(?:3036|4006)\b/.test(details.message)) return "rate";
   return details.code === "incomplete" ? "incomplete" : "unavailable";
 }
 

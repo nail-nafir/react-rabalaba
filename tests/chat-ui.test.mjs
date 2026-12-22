@@ -132,6 +132,12 @@ test("Sensei opens above its launcher and keeps the current conversation in full
   assert.match(widget, /<Dialog\.Root[^>]+modal=\{!panel\.floating\}/);
   assert.match(widget, /toggleSize: canFloat \? \(\) => setExpanded\(!expanded\) : undefined/);
   assert.match(panel, /aria-label=\{expandLabel\}[\s\S]*onClick=\{toggleSize\}/);
+  assert.doesNotMatch(panel, /^\s*\{expandLabel\}\s*$/m, "size controls are icon-only");
+  assert.match(panel, /Maximize2Icon[\s\S]*Minimize2Icon/);
+  assert.match(panel, /motion-safe:data-open:animate-in[\s\S]*motion-safe:data-closed:animate-out/);
+  assert.match(widget, /promptKeys=\{open \? promptKeys : closingKeys\}/, "leave the same cards visible during exit");
+  assert.match(widget, /autoScroll=\{!showSuggestions\}\s+defaultScrollPosition=\{showSuggestions \? "start" : "last-anchor"\}/,
+    "start at the introductory text even when the asset bar reduces available height");
   assert.match(panel, /onCloseAutoFocus[\s\S]*document\.getElementById\(event\.target\.id\)[\s\S]*event\.preventDefault\(\)/);
   assert.doesNotMatch(widget, /<ChatSession\s+[^>]*\bkey=/, "resizing must not restart the chat session");
 });
@@ -264,7 +270,8 @@ test("chat copy, locale parity, and widget primitives stay consistent", () => {
     widget.indexOf("function ContextChip"),
     widget.indexOf("function ContextBadges"),
   );
-  assert.match(contextChip, /TERMINAL_BADGE_CLASSNAME/);
+  assert.match(widget, /CONTEXT_BADGE_CLASSNAME = cn\(\s*TERMINAL_BADGE_CLASSNAME,\s*"dark:text-purple-300",?\s*\)/);
+  assert.match(contextChip, /CONTEXT_BADGE_CLASSNAME/);
   assert.match(contextChip, /min-h-5[\s\S]*pr-11 sm:pr-5/);
   assert.match(contextChip, /size-11[\s\S]*sm:size-5/);
   assert.match(contextChip, /wrap-anywhere/);
@@ -274,7 +281,7 @@ test("chat copy, locale parity, and widget primitives stay consistent", () => {
   );
   assert.match(
     contextBadges,
-    /TERMINAL_BADGE_CLASSNAME[\s\S]*<PopoverTrigger asChild>[\s\S]*TERMINAL_BADGE_CLASSNAME/,
+    /CONTEXT_BADGE_CLASSNAME[\s\S]*<PopoverTrigger asChild>[\s\S]*CONTEXT_BADGE_CLASSNAME/,
     "overflow trigger uses the same compact purple badge style as Sensei",
   );
   assert.match(
@@ -483,7 +490,7 @@ test("chat copy, locale parity, and widget primitives stay consistent", () => {
   assert.match(widget, /list-decimal/);
   assert.match(widget, /list-disc/);
   assert.match(widget, /max-w-full overflow-x-auto/);
-  assert.match(widget, /tabIndex=\{0\} className="max-w-full overflow-x-auto/);
+  assert.match(widget, /tabIndex=\{0\}\s+className="max-w-full overflow-x-auto/);
   assert.match(widget, /focus-visible:ring-2 focus-visible:ring-ring/);
   assert.match(widget, /AssistantCodeBlock/);
   assert.match(widget, /language === "chart"/);
@@ -683,7 +690,9 @@ test("chat copy, locale parity, and widget primitives stay consistent", () => {
   assert.doesNotMatch(widget, /dangerouslySetInnerHTML|rehype-raw/);
   assert.match(widget, /suggestions\[activeResearchContext\?\.kind \?\? pageContext\?\.kind \?\? "general"\]/);
   assert.doesNotMatch(widget, /sessionStoreRef|ChatSessionSnapshot/);
-  assert.match(widget, /promptTemplates\.map[\s\S]*<button[\s\S]*applyPromptTemplate\(template\.text\)/);
+  assert.match(widget, /promptTemplates\.map[\s\S]*<Button\s+key=\{template.key\}\s+type="button"[\s\S]*applyPromptTemplate\(template\.text\)[\s\S]*<template\.icon[\s\S]*<ArrowUpRightIcon/);
+  assert.match(widget, /<form\s+className="[^"]*border-t border-border/);
+  assert.match(widget, /<InputGroupAddon\s+align="block-end"\s+className="[^"]*border-t border-border/);
   assert.match(assetDialog, /buildAssetResearchContext/);
   assert.doesNotMatch(assetDialog, /\bsetResearchContext/);
   assert.match(assetDialog, /openResearchCopilot/);
@@ -737,6 +746,8 @@ test("chat copy, locale parity, and widget primitives stay consistent", () => {
   );
   assert.equal(en.chat.placeholder, "Ask Sensei…");
   assert.equal(id.chat.placeholder, "Tanya Sensei…");
+  assert.equal(id.chat.empty_title, "Mau bedah setup apa hari ini?");
+  assert.equal(id.chat.empty_description, "Uji tesis market, cek level invalidasi, dan hitung risiko.");
   assert.equal(en.chat.composer_send, "send");
   assert.equal(id.chat.composer_send, "kirim");
   assert.equal(en.chat.composer_newline, "new line");

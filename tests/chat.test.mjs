@@ -546,6 +546,28 @@ test("a model clarification without a tool call is streamed directly", async () 
   assert.match(response.headers.get("Content-Type"), /text\/event-stream/);
 });
 
+test("Sensei reads and quota claims reject redirects without forwarding the session on Workers", async () => {
+  const { terminalReader } = await loadModule("/functions/api/_shared/chat-research.ts");
+  const { claimInference } = await loadModule("/functions/api/_shared/chat-quota.ts");
+  const ctx = context(request({}), {});
+  const read = terminalReader(ctx, ctx.request.signal);
+  let redirected = false;
+  globalThis.fetch = async (url, init) => {
+    // Workers on our compatibility date rejects redirect: "error" before any I/O.
+    assert.equal(init.redirect, "manual");
+    const quota = new URL(url).pathname.endsWith("/rpc/claim_sensei_call");
+    return Response.json(quota ? true : [], redirected
+      ? { status: 307, headers: { Location: "https://other.invalid/" } }
+      : {});
+  };
+
+  assert.deepEqual(await read("journal_signal_states", {}), []);
+  assert.equal(await claimInference(ctx, ctx.request.signal), "allowed");
+  redirected = true;
+  await assert.rejects(read("journal_signal_states", {}), /Terminal data unavailable/);
+  await assert.rejects(claimInference(ctx, ctx.request.signal), /Sensei quota unavailable/);
+});
+
 test("chat maps Workers AI quota errors to 429", async () => {
   mockChatFetch();
   const { onRequestPost } = await loadModule("/functions/api/chat.ts");
@@ -1085,6 +1107,7 @@ test("empty, truncated and failed streams report localized error codes without f
     ["incomplete", 'data: {"response":"<|channel>thought\\n\\nDiscard this."}\n\ndata: [DONE]\n\n', ""],
     ["incomplete", 'data: {"response":"Partial answer"}\n\n', ""],
     ["rate", 'data: {"response":"Partial answer"}\n\ndata: {"error":{"code":3036}}\n\n', ""],
+    ["unavailable", 'data: {"error":{"code":3040,"status":429}}\n\n', ""],
     ["unavailable", 'data: {"response":"Partial answer"}\n\ndata: {broken}\n\n', ""],
     ["incomplete", 'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"lookup_market_data","arguments":"{\\"queries\\":"}}]},"finish_reason":"length"}]}\n\ndata: [DONE]\n\n', ""],
   ];

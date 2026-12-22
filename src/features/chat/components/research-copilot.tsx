@@ -31,7 +31,10 @@ import {
   LogInIcon,
   PlusIcon,
   RefreshCcwIcon,
+  ShieldCheckIcon,
+  SlidersHorizontalIcon,
   SquareIcon,
+  TrendingUpIcon,
   XIcon,
 } from "lucide-react";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
@@ -104,8 +107,31 @@ const TERMINAL_BADGE_CLASSNAME = cn(
   BADGE.accent.bg,
   BADGE.accent.text,
   BADGE.accent.border,
+  "contrast-more:text-foreground",
+);
+
+const CONTEXT_BADGE_CLASSNAME = cn(
+  TERMINAL_BADGE_CLASSNAME,
   "dark:text-purple-300",
 );
+
+const SUGGESTION_STYLES = [
+  {
+    icon: TrendingUpIcon,
+    accent:
+      "text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 border-emerald-500/20 group-hover:bg-emerald-500/20",
+  },
+  {
+    icon: SlidersHorizontalIcon,
+    accent:
+      "text-amber-700 dark:text-amber-400 bg-amber-500/10 border-amber-500/20 group-hover:bg-amber-500/20",
+  },
+  {
+    icon: ShieldCheckIcon,
+    accent:
+      "text-primary bg-primary/10 border-primary/20 group-hover:bg-primary/20",
+  },
+] as const;
 
 const CHAT_KEYCAP_CLASSNAME =
   "rounded border border-border/80 bg-background/60 px-1.5 py-0.5 font-mono text-[10px] font-medium leading-none text-muted-foreground";
@@ -176,7 +202,10 @@ function AssistantCodeBlock({
   if (language === "chart") {
     const spec = parseChartSpec(source);
     const loading = (
-      <div role="status" className="flex h-44 items-center justify-center text-xs text-muted-foreground sm:h-52">
+      <div
+        role="status"
+        className="flex h-44 items-center justify-center text-xs text-muted-foreground sm:h-52"
+      >
         {t("chat.chart_loading")}
       </div>
     );
@@ -276,7 +305,9 @@ function createChatMarkdownComponents(
       <ul className="list-disc space-y-1.5 pl-5">{children}</ul>
     ),
     ol: ({ children, start }) => (
-      <ol start={start} className="list-decimal space-y-1.5 pl-5">{children}</ol>
+      <ol start={start} className="list-decimal space-y-1.5 pl-5">
+        {children}
+      </ol>
     ),
     li: ({ children }) => <li>{children}</li>,
     strong: ({ children }) => (
@@ -297,13 +328,14 @@ function createChatMarkdownComponents(
       const value = markdownText(children).trim();
       const badge = inlineBadge(value, symbols);
       if (badge) {
-        const tone = badge.tone === "negative"
-          ? "border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300"
-          : badge.tone === "warning"
-            ? "border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300"
-            : badge.tone === "positive"
-              ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300"
-              : "border-primary/30 bg-primary/10 text-primary dark:text-purple-300";
+        const tone =
+          badge.tone === "negative"
+            ? "border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300"
+            : badge.tone === "warning"
+              ? "border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300"
+              : badge.tone === "positive"
+                ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300"
+                : "border-primary/30 bg-primary/10 text-primary dark:text-purple-300";
         return (
           <Badge
             variant="outline"
@@ -331,13 +363,20 @@ function createChatMarkdownComponents(
     td: ({ children, style }) => (
       <td
         style={style}
-        className={cn((style?.textAlign === "right" || symbols.has(markdownText(children).trim().toUpperCase())) && "whitespace-nowrap")}
+        className={cn(
+          (style?.textAlign === "right" ||
+            symbols.has(markdownText(children).trim().toUpperCase())) &&
+            "whitespace-nowrap",
+        )}
       >
         {children}
       </td>
     ),
     table: ({ children }) => (
-      <div tabIndex={0} className="max-w-full overflow-x-auto rounded-lg border border-border focus-visible:outline-primary">
+      <div
+        tabIndex={0}
+        className="max-w-full overflow-x-auto rounded-lg border border-border focus-visible:outline-primary"
+      >
         <table className="w-full border-collapse text-left text-[0.94em] leading-snug tabular-nums wrap-normal [&_td]:border-t [&_td]:border-border [&_td]:px-1.5 [&_td]:py-2 sm:[&_td]:px-3 [&_th]:bg-muted [&_th]:px-1.5 [&_th]:py-2 sm:[&_th]:px-3 [&_th]:font-semibold [&_th]:text-muted-foreground">
           {children}
         </table>
@@ -417,7 +456,9 @@ function Sources({ message }: { message: ChatMessage }) {
         {message.sources.map((item, index) => (
           <li key={index}>
             {t(`chat.source.${item.kind}`)} · {item.label}
-            {item.timestamp ? " · " + formatResearchTimestamp(item.timestamp) : ""}
+            {item.timestamp
+              ? " · " + formatResearchTimestamp(item.timestamp)
+              : ""}
             {item.stale && <strong> · {t("chat.stale_data")}</strong>}
           </li>
         ))}
@@ -426,7 +467,12 @@ function Sources({ message }: { message: ChatMessage }) {
   );
 }
 
-type ContextBadgeItem = { key: string; label: string; timestamp: string; remove: () => void };
+type ContextBadgeItem = {
+  key: string;
+  label: string;
+  timestamp: string;
+  remove: () => void;
+};
 
 function ContextChip({
   item,
@@ -449,7 +495,7 @@ function ContextChip({
       <Badge
         variant="outline"
         className={cn(
-          TERMINAL_BADGE_CLASSNAME,
+          CONTEXT_BADGE_CLASSNAME,
           "relative h-auto min-h-5 w-fit min-w-0 max-w-full justify-start overflow-visible pr-11 sm:pr-5",
           primary ? "whitespace-normal" : "whitespace-nowrap",
         )}
@@ -537,7 +583,10 @@ function ContextBadges({
           >
             <Badge
               variant="outline"
-              className={cn(TERMINAL_BADGE_CLASSNAME, "pointer-events-none tabular-nums")}
+              className={cn(
+                CONTEXT_BADGE_CLASSNAME,
+                "pointer-events-none tabular-nums",
+              )}
             >
               +{items.length}
             </Badge>
@@ -564,7 +613,10 @@ function ContextBadges({
             >
               <Badge
                 variant="outline"
-                className={cn(TERMINAL_BADGE_CLASSNAME, "pointer-events-none tabular-nums")}
+                className={cn(
+                  CONTEXT_BADGE_CLASSNAME,
+                  "pointer-events-none tabular-nums",
+                )}
               >
                 +{hidden.length}
               </Badge>
@@ -708,19 +760,30 @@ function ChatSession({
           );
         },
         (update) => {
-          if (abortRef.current !== controller || controller.signal.aborted) return;
+          if (abortRef.current !== controller || controller.signal.aborted)
+            return;
           if ("stage" in update) setStage(update.stage);
-          else setMessages((current) => current.map((message) =>
-            message.id === assistantId ? { ...message, sources: update.sources } : message,
-          ));
+          else
+            setMessages((current) =>
+              current.map((message) =>
+                message.id === assistantId
+                  ? { ...message, sources: update.sources }
+                  : message,
+              ),
+            );
         },
       );
       if (!receivedText) throw new Error("Empty chat response");
     } catch (requestError) {
       if (abortRef.current !== controller || controller.signal.aborted) return;
       setMessages((current) =>
-        current.filter((message) => message.id !== assistantId || message.content)
-          .map((message) => message.id === assistantId ? { ...message, interrupted: "incomplete" } : message),
+        current
+          .filter((message) => message.id !== assistantId || message.content)
+          .map((message) =>
+            message.id === assistantId
+              ? { ...message, interrupted: "incomplete" }
+              : message,
+          ),
       );
       setError(errorKind(requestError));
       setFailedUserId(failedId ?? null);
@@ -819,7 +882,10 @@ function ChatSession({
 
   function clearContext(kind: "terminal" | "market", symbol?: string) {
     if (kind === "terminal") dispatch(uiActions.setResearchContext(null));
-    else setHiddenContextKeys((current) => new Set(current).add(`market:${symbol}`));
+    else
+      setHiddenContextKeys((current) =>
+        new Set(current).add(`market:${symbol}`),
+      );
   }
 
   const latestUserMessage = messages.findLast(
@@ -828,16 +894,24 @@ function ChatSession({
   const sessionContext = terminalContext;
   const sessionMarketContexts = (
     latestUserMessage?.marketContexts ?? []
-  ).filter((context) => context.symbol !== sessionContext?.symbol && !hiddenContextKeys.has(`market:${context.symbol}`));
+  ).filter(
+    (context) =>
+      context.symbol !== sessionContext?.symbol &&
+      !hiddenContextKeys.has(`market:${context.symbol}`),
+  );
   const symbol = terminalContext?.symbol.replace(/\.JK$|-USD$/, "");
-  const promptTemplates = promptKeys.map((key) => ({
+  const promptTemplates = promptKeys.map((key, index) => ({
+    ...SUGGESTION_STYLES[index],
     key,
     text: t(`chat.prompts.${key}`, { symbol }),
   }));
 
+  const showSuggestions = !messages.length && !error;
   const lastMessage = messages.at(-1);
   const waitingForFirstToken =
-    busy && lastMessage?.role === "assistant" && (!lastMessage.content || stage !== "answer");
+    busy &&
+    lastMessage?.role === "assistant" &&
+    (!lastMessage.content || stage !== "answer");
   const failedIndex = failedUserId
     ? messages.findIndex((message) => message.id === failedUserId)
     : -1;
@@ -872,7 +946,9 @@ function ChatSession({
       : []),
     ...sessionMarketContexts.map((context) => ({
       key: `market:${context.symbol}`,
-      timestamp: formatResearchTimestamp(context.quoteTime ?? context.capturedAt),
+      timestamp: formatResearchTimestamp(
+        context.quoteTime ?? context.capturedAt,
+      ),
       label: [
         context.symbol,
         signalLabel(context.signalStatus),
@@ -889,7 +965,12 @@ function ChatSession({
       {messages.length > 0 || contextItems.length > 0 ? (
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border/40 bg-muted/15 px-3 py-1.5 md:px-4 md:py-2">
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-            <span className={cn("text-xs font-medium text-muted-foreground", contextItems.length && "sr-only")}>
+            <span
+              className={cn(
+                "text-xs font-medium text-muted-foreground",
+                contextItems.length && "sr-only",
+              )}
+            >
               {t("chat.messages_label")}
             </span>
             {contextItems.length > 0 ? (
@@ -914,39 +995,66 @@ function ChatSession({
       ) : null}
 
       <div className="min-h-0 flex-1 overflow-hidden">
-        <MessageScrollerProvider autoScroll defaultScrollPosition="last-anchor" scrollPreviousItemPeek={0}>
+        <MessageScrollerProvider
+          autoScroll={!showSuggestions}
+          defaultScrollPosition={showSuggestions ? "start" : "last-anchor"}
+          scrollPreviousItemPeek={0}
+        >
           <MessageScroller aria-busy={busy}>
             <MessageScrollerViewport aria-label={t("chat.messages_label")}>
               <MessageScrollerContent
-                className="mx-auto w-full max-w-3xl gap-5 px-4 py-5 sm:px-6"
+                className={cn(
+                  "mx-auto w-full max-w-3xl gap-5 px-4 sm:px-6",
+                  showSuggestions ? "py-2" : "py-5",
+                  showSuggestions &&
+                    !contextItems.length &&
+                    "md:[@media(min-height:40rem)]:pt-9",
+                )}
                 role="log"
                 aria-live="polite"
                 aria-relevant="additions text"
               >
-                {!messages.length && !error ? (
-                  <MessageScrollerItem className="my-auto flex min-h-full flex-col justify-center py-2">
-                    <Empty className="mx-auto min-h-full max-w-lg px-1">
-                      <EmptyHeader className="w-full max-w-none items-start space-y-1.5">
+                {showSuggestions ? (
+                  <MessageScrollerItem className="my-auto">
+                    <Empty className="min-h-0 px-1 py-0">
+                      <EmptyHeader className="w-full items-start space-y-1.5">
                         <div className="w-full space-y-1 text-left">
                           <EmptyTitle className="text-left text-base font-bold tracking-tight leading-snug text-foreground sm:text-lg">
                             {t("chat.empty_title")}
                           </EmptyTitle>
-                          <EmptyDescription className="max-w-72 text-left text-xs leading-relaxed text-muted-foreground sm:max-w-85">
+                          <EmptyDescription className="max-w-72 text-left text-xs leading-relaxed text-muted-foreground group-data-short/card:sr-only sm:max-w-85">
                             {t("chat.empty_description")}
                           </EmptyDescription>
                         </div>
                       </EmptyHeader>
-                      <EmptyContent className="mt-3 w-full max-w-none items-stretch gap-0 divide-y divide-border border-y border-border">
+                      <EmptyContent className="mt-2.5 items-stretch gap-1.5 md:mt-3 md:gap-2 md:px-1">
                         {promptTemplates.map((template) => (
-                          <button
+                          <Button
                             key={template.key}
                             type="button"
+                            variant="ghost"
                             onClick={() => applyPromptTemplate(template.text)}
-                            className="group flex min-h-12 w-full cursor-pointer items-center justify-between gap-3 px-1 py-2.5 text-left text-sm hover:bg-muted focus-visible:outline-primary"
+                            className="group h-auto min-h-12 w-full cursor-pointer justify-start gap-2.5 rounded-lg border-border bg-card bg-clip-border px-3 py-2 text-left text-xs text-foreground/90 whitespace-normal ring-1 ring-foreground/10 transition-colors duration-200 hover:border-primary hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none md:gap-3 md:rounded-xl md:px-4 md:py-4"
                           >
-                            {template.text}
-                            <ArrowUpRightIcon className="size-4 shrink-0 text-muted-foreground group-hover:text-primary" aria-hidden="true" />
-                          </button>
+                            <span
+                              className={cn(
+                                "flex size-7 shrink-0 items-center justify-center rounded-lg border transition-colors motion-reduce:transition-none md:size-7.5",
+                                template.accent,
+                              )}
+                            >
+                              <template.icon
+                                className="size-3.5"
+                                aria-hidden="true"
+                              />
+                            </span>
+                            <span className="min-w-0 flex-1 leading-tight text-pretty">
+                              {template.text}
+                            </span>
+                            <ArrowUpRightIcon
+                              className="size-3.5 text-muted-foreground/40 transition-colors group-hover:text-primary motion-reduce:transition-none md:size-4"
+                              aria-hidden="true"
+                            />
+                          </Button>
                         ))}
                       </EmptyContent>
                     </Empty>
@@ -985,7 +1093,9 @@ function ChatSession({
                               />
                               <Sources message={message} />
                               {message.interrupted && (
-                                <p className="text-xs font-medium text-muted-foreground">{t(`chat.${message.interrupted}`)}</p>
+                                <p className="text-xs font-medium text-muted-foreground">
+                                  {t(`chat.${message.interrupted}`)}
+                                </p>
                               )}
                             </div>
                           ) : (
@@ -1063,8 +1173,14 @@ function ChatSession({
                   <MessageScrollerItem>
                     <Message className="py-1">
                       <MessageContent className="w-full">
-                        <span role="status" className="flex items-center gap-2 py-1 text-sm text-muted-foreground">
-                          <Spinner className="size-3.5 motion-reduce:animate-none" aria-hidden="true" />
+                        <span
+                          role="status"
+                          className="flex items-center gap-2 py-1 text-sm text-muted-foreground"
+                        >
+                          <Spinner
+                            className="size-3.5 motion-reduce:animate-none"
+                            aria-hidden="true"
+                          />
                           {t(`chat.stage.${stage}`)}
                         </span>
                       </MessageContent>
@@ -1105,33 +1221,35 @@ function ChatSession({
                 ) : null}
               </MessageScrollerContent>
             </MessageScrollerViewport>
-            <MessageScrollerButton
-              className="size-11 rounded-full border border-border/80 bg-background/90 text-foreground shadow-md backdrop-blur-xs transition-colors duration-200 hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 motion-reduce:transition-none sm:size-8"
-              aria-label={t("chat.scroll_latest")}
-            >
-              <ArrowDownIcon aria-hidden="true" />
-            </MessageScrollerButton>
+            {messages.length > 0 && (
+              <MessageScrollerButton
+                className="size-11 rounded-full border border-border/80 bg-background/90 text-foreground shadow-md backdrop-blur-xs transition-colors duration-200 hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 motion-reduce:transition-none sm:size-8"
+                aria-label={t("chat.scroll_latest")}
+              >
+                <ArrowDownIcon aria-hidden="true" />
+              </MessageScrollerButton>
+            )}
           </MessageScroller>
         </MessageScrollerProvider>
       </div>
 
       <form
-        className="mx-auto w-full max-w-3xl shrink-0 bg-card px-3 pt-1 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:px-5 sm:pb-4"
+        className="w-full shrink-0 border-t border-border bg-card px-3 pt-2 pb-[calc(0.75rem+env(safe-area-inset-bottom))] md:px-4 md:pt-3"
         aria-busy={busy}
         onSubmit={handleSubmit}
       >
-        <FieldGroup className="gap-1.5">
+        <FieldGroup className="mx-auto max-w-3xl gap-1.5">
           <Field>
             <FieldLabel htmlFor="research-copilot-input" className="sr-only">
               {t("chat.input_label")}
             </FieldLabel>
-            <InputGroup className="rounded-2xl border border-input bg-background has-disabled:opacity-100 dark:has-disabled:bg-input/30 shadow-xs transition-colors duration-200 focus-within:border-primary/60 focus-within:ring-2 focus-within:ring-primary/20">
+            <InputGroup className="rounded-xl border border-border bg-card shadow-xs transition-colors duration-200 focus-within:border-primary/60 focus-within:ring-2 focus-within:ring-primary/20 has-disabled:bg-input/25 has-disabled:opacity-100 motion-reduce:transition-none dark:has-disabled:bg-input/40">
               <InputGroupTextarea
                 ref={inputRef}
                 id="research-copilot-input"
                 rows={1}
                 maxLength={2_000}
-                className="max-h-[min(8rem,22dvh)] min-h-10 placeholder:text-muted-foreground overflow-y-auto px-3 py-2 text-base leading-relaxed md:px-3.5 md:text-sm"
+                className="max-h-[min(8rem,22dvh)] min-h-10 overflow-y-auto px-3 py-2 text-base leading-relaxed placeholder:text-foreground/65 md:px-3.5 md:text-sm dark:placeholder:text-muted-foreground"
                 placeholder={t("chat.placeholder")}
                 aria-describedby="research-copilot-hint"
                 value={draft}
@@ -1140,12 +1258,12 @@ function ChatSession({
               />
               <InputGroupAddon
                 align="block-end"
-                className="flex w-full items-center justify-between px-2.5 py-1 md:px-3 md:py-1.5"
+                className="flex w-full items-center justify-between border-t border-border px-2.5 py-1 md:px-3 md:py-1.5"
               >
                 <InputGroupText
                   id="research-copilot-hint"
                   aria-label={t("chat.composer_hint")}
-                  className="sr-only flex min-w-0 flex-1 flex-wrap items-center gap-1 text-[11px] text-muted-foreground sm:not-sr-only sm:flex"
+                  className="sr-only flex min-w-0 flex-1 flex-wrap items-center gap-1 text-[11px] text-foreground/65 sm:not-sr-only sm:flex dark:text-muted-foreground"
                 >
                   <kbd className={CHAT_KEYCAP_CLASSNAME}>Enter</kbd>
                   <span>{t("chat.composer_send")}</span>
@@ -1169,7 +1287,7 @@ function ChatSession({
                     type="submit"
                     variant="default"
                     size="icon-sm"
-                    className="ml-auto flex size-11 items-center justify-center rounded-md bg-primary p-0 text-primary-foreground shadow-xs transition-colors duration-200 hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-40 motion-reduce:transition-none"
+                    className="ml-auto flex size-11 items-center justify-center rounded-md bg-primary p-0 text-primary-foreground shadow-xs transition-colors duration-200 hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-20 motion-reduce:transition-none"
                     disabled={!draft.trim()}
                     aria-label={t("chat.send")}
                     title={t("chat.send")}
@@ -1198,15 +1316,28 @@ function SenseiIcon({ framed = false }: { framed?: boolean }) {
       aria-hidden="true"
       className={cn(
         "relative inline-flex shrink-0 items-center justify-center",
-        framed && "size-8 rounded-xl border border-primary/30 bg-primary/10 text-primary shadow-inner md:size-9 dark:text-purple-300",
+        framed
+          ? "size-8 rounded-xl border border-primary/30 bg-primary/10 text-primary shadow-inner md:size-9"
+          : "size-4.5",
       )}
     >
       <BotIcon className={framed ? "size-4 md:size-4.5" : "size-4.5"} />
-      <span className={cn(
-        "absolute size-2 rounded-full border border-card",
-        signedIn ? "bg-emerald-500" : "bg-muted-foreground",
-        framed ? "-top-0.5 -right-0.5" : "-top-1 -right-1",
-      )} />
+      <span
+        className={cn(
+          "absolute flex size-2",
+          framed ? "-top-0.5 -right-0.5" : "-top-1 -right-1",
+        )}
+      >
+        {signedIn && (
+          <span className="absolute size-full rounded-full bg-emerald-400 opacity-75 motion-safe:animate-ping motion-safe:repeat-2" />
+        )}
+        <span
+          className={cn(
+            "relative size-2 rounded-full border border-card",
+            signedIn ? "bg-emerald-500" : "bg-muted-foreground",
+          )}
+        />
+      </span>
     </span>
   );
 }
@@ -1215,7 +1346,9 @@ function SenseiBrand() {
   const { t } = useTranslation();
   return (
     <>
-      <span className="min-w-0 truncate font-bold uppercase tracking-tight text-foreground">RabaLaba</span>
+      <span className="min-w-0 truncate font-bold uppercase tracking-tight text-foreground transition-colors motion-reduce:transition-none dark:group-hover/launcher:text-white dark:group-data-[state=open]/launcher:text-white">
+        RabaLaba
+      </span>
       <Badge variant="outline" className={TERMINAL_BADGE_CLASSNAME}>
         {t("chat.sensei")}
       </Badge>
@@ -1261,7 +1394,9 @@ function ResearchRoom({ session, user, ready }: ReturnType<typeof useAuth>) {
   const pageContext =
     activePageContext?.kind === currentPage ? activePageContext : null;
   const [suggestions, setSuggestions] = useState(() => drawSuggestions());
-  const promptKeys = suggestions[activeResearchContext?.kind ?? pageContext?.kind ?? "general"];
+  const [closingKeys, setClosingKeys] = useState<string[]>([]);
+  const promptKeys =
+    suggestions[activeResearchContext?.kind ?? pageContext?.kind ?? "general"];
   const refreshSuggestions = useCallback((previous: string[]) => {
     setSuggestions(drawSuggestions(previous));
   }, []);
@@ -1274,7 +1409,8 @@ function ResearchRoom({ session, user, ready }: ReturnType<typeof useAuth>) {
     (nextOpen: boolean) => {
       setManualOpen(nextOpen);
       if (!nextOpen) {
-        // The next open can also come directly from an asset or journal dialog.
+        // Keep the visible cards still during exit while preparing the next open.
+        setClosingKeys(promptKeys);
         refreshSuggestions(promptKeys);
         setExpanded(false);
         setDismissedRequestId(researchCopilotRequestId);
@@ -1298,7 +1434,8 @@ function ResearchRoom({ session, user, ready }: ReturnType<typeof useAuth>) {
         event.ctrlKey ||
         event.altKey ||
         event.repeat ||
-        isEditable || (!open && document.querySelector('[role="dialog"][data-state="open"]'))
+        isEditable ||
+        (!open && document.querySelector('[role="dialog"][data-state="open"]'))
       ) {
         return;
       }
@@ -1312,13 +1449,17 @@ function ResearchRoom({ session, user, ready }: ReturnType<typeof useAuth>) {
   }, [handleOpenChange, open]);
 
   return (
-    <Dialog.Root open={open} onOpenChange={handleOpenChange} modal={!panel.floating}>
+    <Dialog.Root
+      open={open}
+      onOpenChange={handleOpenChange}
+      modal={!panel.floating}
+    >
       <Dialog.Trigger asChild>
         <Button
           type="button"
           variant="ghost"
           size="lg"
-          className="fixed inset-x-0 bottom-[calc(5.25rem+env(safe-area-inset-bottom))] z-40 mx-auto h-11 w-fit max-w-[calc(100vw-2rem)] justify-start gap-2 rounded-xl border-border bg-card/45 px-3 text-card-foreground ring-1 ring-foreground/10 backdrop-blur-xs transition-colors duration-200 hover:bg-card/60 data-[state=open]:bg-card/60 focus-visible:ring-2 motion-reduce:transition-none md:bottom-6 md:h-9 md:min-w-90 md:px-3.5"
+          className="group/launcher fixed inset-x-0 bottom-[calc(5.25rem+env(safe-area-inset-bottom))] z-40 mx-auto h-11 min-w-0 w-fit max-w-[calc(100vw-2rem)] cursor-pointer justify-start gap-2 rounded-xl border border-border bg-card/45 px-3 py-0 text-card-foreground ring-1 ring-foreground/10 backdrop-blur-xs transition-colors duration-200 hover:bg-card/60 data-[state=open]:bg-card/60 focus-visible:ring-2 focus-visible:ring-ring/50 motion-reduce:transition-none md:bottom-6 md:h-9 md:min-w-90 md:px-3.5"
           aria-label={t("chat.open")}
           title={t("chat.open") + " · " + shortcutHint}
           aria-keyshortcuts="Shift+/"
@@ -1327,14 +1468,19 @@ function ResearchRoom({ session, user, ready }: ReturnType<typeof useAuth>) {
           <span className="flex min-w-0 flex-1 items-center gap-1.5 text-xs">
             <SenseiBrand />
           </span>
-          <kbd className={cn("hidden shrink-0 md:ml-auto md:inline-flex", CHAT_KEYCAP_CLASSNAME)}>
+          <kbd
+            className={cn(
+              "hidden shrink-0 md:ml-auto md:inline-flex",
+              CHAT_KEYCAP_CLASSNAME,
+            )}
+          >
             {shortcutHint}
           </kbd>
         </Button>
       </Dialog.Trigger>
       {ready && session && user ? (
         <ChatSession
-          promptKeys={promptKeys}
+          promptKeys={open ? promptKeys : closingKeys}
           refreshSuggestions={refreshSuggestions}
           panel={panel}
           accessToken={session.access_token}
@@ -1344,13 +1490,19 @@ function ResearchRoom({ session, user, ready }: ReturnType<typeof useAuth>) {
       ) : (
         <SenseiPanel {...panel}>
           {!ready ? (
-            <div className="m-auto"><Spinner aria-label={t("chat.loading")} /></div>
+            <div className="m-auto">
+              <Spinner aria-label={t("chat.loading")} />
+            </div>
           ) : (
             <Empty className="h-full">
               <EmptyHeader>
-                <EmptyMedia variant="icon"><BotIcon aria-hidden="true" /></EmptyMedia>
+                <EmptyMedia variant="icon">
+                  <BotIcon aria-hidden="true" />
+                </EmptyMedia>
                 <EmptyTitle>{t("chat.login_title")}</EmptyTitle>
-                <EmptyDescription>{t("chat.login_description")}</EmptyDescription>
+                <EmptyDescription>
+                  {t("chat.login_description")}
+                </EmptyDescription>
               </EmptyHeader>
               <EmptyContent>
                 <Button asChild size="lg">
@@ -1373,7 +1525,10 @@ function followKeyboard(panel: HTMLDivElement | null) {
   const viewport = window.visualViewport;
   if (!panel || !viewport) return;
   const update = () => {
-    const covered = Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop);
+    const covered = Math.max(
+      0,
+      window.innerHeight - viewport.height - viewport.offsetTop,
+    );
     panel.style.setProperty("--chat-height", viewport.height + "px");
     panel.style.setProperty("--chat-top", viewport.offsetTop + "px");
     panel.style.setProperty("--chat-covered", covered + "px");
@@ -1401,6 +1556,7 @@ function SenseiPanel({
       <Dialog.Content
         asChild
         ref={followKeyboard}
+        onFocusOutside={(event) => event.preventDefault()}
         onOpenAutoFocus={(event) => {
           const input = document.getElementById("research-copilot-input");
           if (input instanceof HTMLTextAreaElement) {
@@ -1410,7 +1566,10 @@ function SenseiPanel({
         }}
         onCloseAutoFocus={(event) => {
           // Radix replaces the dialog on a mode switch. Only return focus on a real close.
-          if (event.target instanceof HTMLElement && document.getElementById(event.target.id)) {
+          if (
+            event.target instanceof HTMLElement &&
+            document.getElementById(event.target.id)
+          ) {
             event.preventDefault();
           }
         }}
@@ -1420,8 +1579,12 @@ function SenseiPanel({
             "fixed inset-x-0 z-50 mx-auto min-h-0 gap-0 overflow-hidden py-0 outline-none",
             // 24px bottom inset + 36px launcher + 12px gap.
             floating
-              ? "bottom-18 -translate-y-[var(--chat-covered,0px)] h-140 max-h-[calc(var(--chat-height,100dvh)-5.25rem)] w-170 max-w-[calc(100vw-3rem)] border border-border shadow-2xl"
-              : "top-[var(--chat-top,0px)] h-[var(--chat-height,100dvh)] w-full rounded-none pt-[env(safe-area-inset-top)] ring-0",
+              ? [
+                  "bottom-18 -translate-y-(--chat-covered,0px) h-140 max-h-[calc(var(--chat-height,100dvh)-5.25rem)] w-170 max-w-[calc(100vw-3rem)] border border-border shadow-2xl",
+                  "origin-bottom transition-none duration-200 ease-out motion-safe:data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-open:slide-in-from-bottom-2",
+                  "data-closed:pointer-events-none motion-safe:data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 data-closed:slide-out-to-bottom-2",
+                ]
+              : "top-(--chat-top,0px) h-(--chat-height,100dvh) w-full rounded-none pt-[env(safe-area-inset-top)] ring-0",
           )}
         >
           <CardHeader className="shrink-0 border-b border-border bg-card px-3 py-2.5 md:px-5 md:py-3.5">
@@ -1441,14 +1604,20 @@ function SenseiPanel({
                 <Button
                   type="button"
                   variant="ghost"
-                  size="sm"
-                  className={cn("h-8 gap-1.5", CHAT_GHOST_CONTROL_CLASSNAME)}
+                  size="icon-sm"
+                  className={cn(
+                    "size-11 md:size-8",
+                    CHAT_GHOST_CONTROL_CLASSNAME,
+                  )}
                   aria-label={expandLabel}
                   title={expandLabel}
                   onClick={toggleSize}
                 >
-                  {floating ? <Maximize2Icon aria-hidden="true" /> : <Minimize2Icon aria-hidden="true" />}
-                  {expandLabel}
+                  {floating ? (
+                    <Maximize2Icon className="size-4" aria-hidden="true" />
+                  ) : (
+                    <Minimize2Icon className="size-4" aria-hidden="true" />
+                  )}
                 </Button>
               )}
               <Dialog.Close asChild>
@@ -1456,11 +1625,14 @@ function SenseiPanel({
                   type="button"
                   variant="ghost"
                   size="icon-sm"
-                  className={cn("size-11 md:size-8", CHAT_GHOST_CONTROL_CLASSNAME)}
+                  className={cn(
+                    "size-11 md:size-8",
+                    CHAT_GHOST_CONTROL_CLASSNAME,
+                  )}
                   aria-label={t("chat.close")}
                   title={t("chat.close")}
                 >
-                  <XIcon aria-hidden="true" />
+                  <XIcon className="size-4" aria-hidden="true" />
                 </Button>
               </Dialog.Close>
             </div>
