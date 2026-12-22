@@ -1,3 +1,11 @@
+import { benchmarkSymbolsFor } from "../../src/constants/benchmarks";
+import { applySignalEpisode, signalEpisodeKey } from "../../src/core/automation/signal-episode";
+import { buildEngineContexts } from "../../src/core/engine/context-pipeline";
+import { enrichAsset } from "../../src/core/engine/enrichment";
+import type { UnifiedAsset } from "../../src/types/asset";
+import type { JournalSignalStateRow } from "../../src/types/journal";
+import { isTerminalSymbol, mentionedSymbols } from "./_shared/chat-scope";
+import type { TerminalReader } from "./_shared/chat-research";
 import { TIMEFRAME_PRESETS, canonicalTimeframe } from "../../src/constants/timeframes";
 import { normalizeYahooCandles, resampleCandles } from "../../src/core/market/candles";
 import { adaptYahooChart } from "../../src/services/adapters/yahoo-adapter";
@@ -19,7 +27,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function requestedTimeframe(value?: string) {
   const normalized = value?.toLowerCase() ?? "";
-  if (/scalp|5m|5min/.test(normalized)) return "scalp";
+  if (/^(?:scalp|5m|15m|30m|5min)$/.test(normalized)) return "scalp";
   if (/position|daily|1d|day/.test(normalized)) return "position";
   return canonicalTimeframe(normalized);
 }
@@ -125,9 +133,13 @@ async function resolveMarketContext(
   query: string,
   timeframe: string | undefined,
   signal: AbortSignal,
-): Promise<{ status: string; context?: MarketResearchContext; candidates?: unknown[] }> {
+  fact?: "price" | "change",
+): Promise<{ status: string; asset?: UnifiedAsset; context?: MarketResearchContext; candidates?: unknown[] }> {
   try {
-    const resolved = resolveQuote(query, await searchYahoo(query, signal));
+    // Yahoo search can omit symbols that its chart endpoint serves. Only skip
+    // discovery for exact terminal tickers, and still verify the chart symbol.
+    const symbol = query.toUpperCase();
+    const resolved = isTerminalSymbol(symbol) ? { quote: { symbol } } : resolveQuote(query, await searchYahoo(query, signal));
     if (!resolved.quote) {
       return {
         status: resolved.candidates.length ? "ambiguous" : "not_found",
@@ -139,22 +151,35 @@ async function resolveMarketContext(
     const preset = TIMEFRAME_PRESETS[presetKey];
     const result = await fetchChart(resolved.quote.symbol, preset.range, preset.interval, signal);
     const asset = adaptYahooChart(result);
-    if (!asset?.quoteIndicators || !asset.timestamps?.length || !Number.isFinite(asset.price) || asset.price <= 0) {
+    if (!result || result.meta.dataGranularity !== preset.interval || asset?.symbol !== resolved.quote.symbol || !asset?.quoteIndicators || !asset.timestamps?.length || !Number.isFinite(asset.price) || asset.price <= 0) {
       return { status: "unavailable" };
     }
 
+    const series = normalizeYahooCandles(asset.quoteIndicators, asset.timestamps, { requirePhysical: true });
+    if (fact && (!asset.quoteTime || !result.meta.currency)) return { status: "unavailable" };
+    if (fact === "change") {
+      // Only label a move when the adapter had its actual baseline, not a range fallback.
+      const previous = result.meta.previousClose ?? result.meta.regularMarketPreviousClose;
+      const baseline = asset.assetType === "crypto"
+        ? series.some(c => c.timestamp <= asset.quoteTime! / 1000 - 86_400 && c.close > 0)
+        : typeof previous === "number" && Number.isFinite(previous) && previous > 0;
+      if (!baseline) return { status: "no_baseline" };
+    }
     const candles = resampleCandles(
-      normalizeYahooCandles(asset.quoteIndicators, asset.timestamps),
+      series,
       resampleFactor(timeframe, presetKey),
     ).slice(-MAX_RESEARCH_CONTEXT_CANDLES);
     if (candles.length < 2) return { status: "insufficient_data" };
 
     const quoteTime = asset.quoteTime ?? candles.at(-1)!.timestamp * 1_000;
     const capturedAt = Date.now();
+    if (quoteTime > capturedAt + 300_000) return { status: "unavailable" };
     return {
       status: "ok",
+      asset,
       context: {
         source: "Yahoo Finance",
+        currency: result?.meta.currency,
         symbol: asset.symbol,
         name: asset.name,
         assetType: asset.assetType,
@@ -164,9 +189,8 @@ async function resolveMarketContext(
         capturedAt,
         stale: capturedAt - quoteTime > staleAfterMs(asset.assetType),
         timeframe: timeframe || presetKey,
-        signalStatus: asset.outlook?.signal,
-        outlook: asset.outlook,
-        tradingPlan: asset.tradingPlan,
+        outlook: null,
+        tradingPlan: null,
         recentCandles: candles,
       },
     };
@@ -180,10 +204,13 @@ export async function lookupMarketData(
   args: unknown,
   timeframe: string | undefined,
   signal: AbortSignal,
+  read: TerminalReader,
+  fact?: "price" | "change",
 ) {
   if (
     !isRecord(args) ||
-    Object.keys(args).some((key) => key !== "queries") ||
+    Object.keys(args).some((key) => key !== "queries" && key !== "interval") ||
+    (args.interval !== undefined && (typeof args.interval !== "string" || !["5m", "15m", "30m", "1h", "4h", "1d"].includes(args.interval))) ||
     !Array.isArray(args.queries) ||
     args.queries.length < 1 ||
     args.queries.length > 3 ||
@@ -200,14 +227,93 @@ export async function lookupMarketData(
   }
 
   const queries = [...new Set((args.queries as string[]).map((query) => query.trim()))];
+  const interval = typeof args.interval === "string" ? args.interval : timeframe;
   const results = await Promise.all(
-    queries.map((query) => resolveMarketContext(query, timeframe, signal)),
+    queries.map((query) => resolveMarketContext(query, interval, signal, fact)),
   );
+  const assets = new Map<string, UnifiedAsset>();
+  for (const { asset } of results) if (asset) assets.set(asset.symbol, asset);
+  if (!fact && assets.size) {
+    const symbols = [...assets.keys()].filter((symbol) => /^[A-Za-z0-9._^=-]{1,64}$/.test(symbol));
+    const benchmarks = new Set([...assets.values()].flatMap((asset) => benchmarkSymbolsFor(asset.assetType)));
+    const preset = TIMEFRAME_PRESETS[requestedTimeframe(interval)];
+    const [states] = await Promise.all([
+      read<JournalSignalStateRow>("journal_signal_states", {
+        select: "*", symbol: "in.(" + symbols.join(",") + ")",
+      }).catch(() => null),
+      ...[...benchmarks].filter((symbol) => !assets.has(symbol)).map(async (symbol) => {
+        const chart = await fetchChart(symbol, preset.range, preset.interval, signal).catch(() => null);
+        const benchmark = adaptYahooChart(chart);
+        if (benchmark) assets.set(symbol, benchmark);
+      }),
+    ]);
+    signal.throwIfAborted();
+    const inputs = buildEngineContexts(assets);
+    for (const { asset, context } of results) {
+      if (!asset || !context) continue;
+      const state = states?.find((row) =>
+        signalEpisodeKey(row.symbol, row.timeframe) === signalEpisodeKey(asset.symbol, asset.timeframe));
+      const terminal = applySignalEpisode(
+        enrichAsset(asset, inputs, { applyOptionalOverlays: false }), state, states !== null,
+      );
+      context.signalStatus = terminal.signalStatus;
+      context.outlook = terminal.outlook;
+      context.tradingPlan = terminal.tradingPlan;
+    }
+  }
   return {
     result: {
       source: "Yahoo Finance",
-      results: queries.map((query, index) => ({ query, ...results[index] })),
+      results: results.map(({ status, candidates, context }, index) =>
+        ({ query: queries[index], status, candidates, symbol: context?.symbol, stale: context?.stale })),
     },
     contexts: results.flatMap((result) => result.context ? [result.context] : []),
   };
+}
+
+// Produce the numerical comparison from checked values, independently of model prose.
+export function comparisonTable(assets: MarketResearchContext[], english: boolean) {
+  const locale = english ? "en-US" : "id-ID";
+  const price = new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: 8 });
+  const change = new Intl.NumberFormat(locale, { signDisplay: "exceptZero", minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const header = english ? "| Asset | Price | Change | Signal |" : "| Aset | Harga | Perubahan | Sinyal |";
+  const rows = assets.map((item) => {
+    const direction = isRecord(item.outlook) ? item.outlook.signal : null;
+    const signal = item.signalStatus === "unavailable" || !direction ? "—" :
+      direction === "neutral" && !english ? "NETRAL" : String(direction).toUpperCase();
+    const value = [item.currency, item.price < 1e-8 ? item.price : price.format(item.price)].filter(Boolean).join(" ");
+    return `| ${item.symbol} | ${value} | ${change.format(item.changePercent)}% | \`${signal}\` |`;
+  });
+  return [header, "| --- | ---: | ---: | --- |", ...rows].join("\n") + "\n\n";
+}
+
+type Quote = Pick<MarketResearchContext, "symbol" | "price" | "outlook" | "signalStatus" | "stale">;
+
+// "Harga terakhir per 18 Des 2026" carries a date, not a price of 18.
+// Leave nearby price claims in the string so they still have to match the quote.
+const nonPriceTime = /\b(?:\d{4}-\d\d-\d\d|\d{1,2}\s+(?:jan|feb|mar|apr|mei|may|jun|jul|agu|aug|sep|okt|oct|nov|des|dec)[a-z]*(?:\s+\d{4})?|(?:[01]?\d|2[0-3])[:.]\d{2}\s*(?:WIB|UTC|GMT)|\d+\s*(?:menit|jam|hari|hours?|days?))\b/gi;
+
+// Catch explicit current-price and signal claims even when the model ignores missing data.
+// Only accept the same price in US/Indonesian notation, allowing display rounding.
+export function supportsMarketClaims(text: string, assets: Quote[]) {
+  const lines = text.replace(/[*`]/g, "").split("\n");
+  for (const original of lines) {
+    const line = original.replace(nonPriceTime, "time");
+    const quote = /\b(?:harga(?:nya)?|price)\s+(?:(?:[a-z\d.^=-]+)\s+){0,4}?(?:[:=]\s*)?(?:(?:rp|idr|usd|\$)\s*)?(\d+(?:[.,]\d+)*)\b(?!\s*[%:])/i.exec(line);
+    const signal = /\b(?:sinyal(?:nya)?|signal)\s*(?:[a-z\d.^=-]+\s+){0,4}?[:=]?\s*\b(long|short|netral|neutral)\b/i.exec(line);
+    if (!quote && !signal) continue;
+    if (!assets.length && !mentionedSymbols(line).length && !/\b(now|sekarang|saat ini|terkini|currently)\b/i.test(line)) continue;
+    if (/\b(contoh|misal\w*|jika|kalau|andaikan|example|suppose|if|asumsi|simulasi|entry|entri)\b/i.test(line)) continue;
+    const mentioned = mentionedSymbols(line);
+    const candidates = assets.filter((asset) => !asset.stale && (!mentioned.length || mentioned.includes(asset.symbol)));
+    if (quote && !candidates.some(({ price }) => [".", ","].some((decimal) => {
+      const value = quote[1]!.replaceAll(decimal === "." ? "," : ".", "").replace(decimal, ".");
+      const precision = value.split(".")[1]?.length ?? 0;
+      return Number(value) > 0 && Number(price.toFixed(precision)) === Number(value);
+    }))) return false;
+    if (signal && !candidates.some(({ outlook, signalStatus }) =>
+      signalStatus !== "unavailable" && isRecord(outlook) && outlook.signal === signal[1]!.toLowerCase().replace("netral", "neutral")
+    )) return false;
+  }
+  return true;
 }

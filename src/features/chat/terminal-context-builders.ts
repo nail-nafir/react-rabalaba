@@ -28,6 +28,7 @@ function recentCandles(candles: NormalizedYahooCandle[]): ResearchCandle[] {
 export function buildAssetResearchContext({
   asset,
   signalStatus,
+  chartTimeframe,
   candles,
   backtest,
   marketContext,
@@ -35,6 +36,7 @@ export function buildAssetResearchContext({
 }: {
   asset: TerminalAsset;
   signalStatus?: TerminalAsset["signalStatus"];
+  chartTimeframe?: string;
   candles: NormalizedYahooCandle[];
   backtest: BacktestMetrics | null | undefined;
   marketContext: {
@@ -54,11 +56,12 @@ export function buildAssetResearchContext({
     price: asset.price,
     changePercent: asset.changePercent,
     quoteTime: asset.quoteTime ?? null,
-    timeframe: asset.timeframe,
+    timeframe: chartTimeframe ?? asset.timeframe,
     signalStatus: signalStatus ?? asset.signalStatus,
     outlook: asset.outlook,
     tradingPlan: asset.tradingPlan,
     overlays: {
+      signalTimeframe: asset.timeframe,
       accumulation: asset.accumulation,
       relativeStrength: asset.relativeStrength,
       fundamentals: asset.fundamentals,

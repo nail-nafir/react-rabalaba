@@ -18,10 +18,14 @@ const calendarResponse = z.object({
 });
 
 /** Each source fails independently; an unavailable source is never an empty success. */
-export async function fetchEconomicCalendar(month = calendarDate(Date.now()).slice(0, 7)): Promise<CalendarData> {
+export async function fetchEconomicCalendar(
+  month = calendarDate(Date.now()).slice(0, 7),
+  load: (source: CalendarSource) => Promise<Response> = (source) =>
+    fetch(`/api/calendar/${source}?month=${month}`, { signal: AbortSignal.timeout(12_000) }),
+): Promise<CalendarData> {
   const sources: CalendarSource[] = [...REMOTE_CALENDAR_SOURCES];
   const results = await Promise.allSettled(sources.map(async (source) => {
-    const response = await fetch(`/api/calendar/${source}?month=${month}`, { signal: AbortSignal.timeout(12_000) });
+    const response = await load(source);
     if (!response.ok) throw new Error(`${source} returned ${response.status}`);
     const data = calendarResponse.parse(await response.json());
     if (data.events.some((event) => event.source !== source || event.sourceUrl !== CALENDAR_SOURCES[source].url ||

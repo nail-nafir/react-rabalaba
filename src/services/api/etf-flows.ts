@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { EtfFlowDay } from "@/features/market/model/etf-flows";
 
-const etfFlowResponse = z.object({
+export const etfFlowResponse = z.object({
   checkedAt: z.number().int().positive(),
   days: z.array(z.object({ date: z.iso.date(), netFlowUsd: z.number() })),
 });

@@ -23,12 +23,12 @@ export function inlineBadge(
   }
   const clean = value.replace(/;+$/, "").trim();
   const status = clean.toUpperCase();
-  if (/^(LONG|SHORT|NEUTRAL|BUY|SELL|TIER [A-D]|BULLISH|BEARISH|OVERBOUGHT|OVERSOLD|SUPPORT|RESISTANCE)$/.test(status)) {
+  if (/^(LONG|SHORT|NEUTRAL|NETRAL|PENDING|BLOCKED|ACTIVE|AKTIF|MENUNGGU|TERBLOKIR|BUY|SELL|TIER [A-D]|BULLISH|BEARISH|OVERBOUGHT|OVERSOLD|SUPPORT|RESISTANCE)$/.test(status)) {
     const tone = /^(SHORT|SELL|BEARISH|RESISTANCE)$/.test(status)
       ? "negative"
-      : /^(OVERBOUGHT|OVERSOLD)$/.test(status)
+      : /^(OVERBOUGHT|OVERSOLD|PENDING|BLOCKED|MENUNGGU|TERBLOKIR)$/.test(status)
         ? "warning"
-        : /^(LONG|BUY|BULLISH)$/.test(status) ? "positive" : "neutral";
+        : /^(LONG|BUY|BULLISH|ACTIVE|AKTIF)$/.test(status) ? "positive" : "neutral";
     return { label: clean, tone };
   }
   const match = clean.match(METRIC_LABEL);

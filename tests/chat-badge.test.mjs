@@ -67,6 +67,9 @@ test("the actual Markdown renderer normalizes badges without rewriting code, lin
   await i18n.init({ lng: "en", resources: {}, initImmediate: false });
   const content = [
     "`BTC-USD` `LONG` `stop_loss: 95.000;` `Risk reward 1:2`",
+    "| Aset | Harga |\n| --- | ---: |\n| BTC | 100 |",
+    "1. Pertama\n2. Kedua",
+    "- Faktor pertama\n- Faktor lain",
     "FOMO tetap prosa; `portfolio_value` tetap identifier.",
     "[Sumber](https://example.com/stop_loss?a=1;b=2)",
     "```js\nconst stop_loss = -95;\n```",
@@ -81,12 +84,13 @@ test("the actual Markdown renderer normalizes badges without rewriting code, lin
     assert.equal((html.match(/data-slot="badge"/g) ?? []).length, 4);
     assert.match(html, />Stop loss 95\.000<\/span>/);
     assert.match(html, />Risk reward 1:2<\/span>/);
+    for (const tag of ["table", "thead", "tbody", "ol", "ul"]) assert.ok(html.includes("<" + tag));
     assert.match(html, /FOMO tetap prosa;/);
     assert.match(html, /<code[^>]*>portfolio_value<\/code>/);
     assert.match(html, /href="https:\/\/example.com\/stop_loss\?a=1;b=2"/);
     assert.match(html, /const stop_loss = -95;/);
     assert.match(html, /<code class="font-mono">stop_loss: 95;<\/code>/);
-    assert.match(html, /border-rose-500\/30 bg-rose-500\/10 text-rose-500/);
+    assert.match(html, /border-rose-500\/30 bg-rose-500\/10 text-rose-700 dark:text-rose-300/);
   }
   assert.ok(content.includes("`stop_loss: 95.000;`"), "raw message stays available for copy/history");
 });

@@ -1,24 +1,24 @@
 # RabaLaba · Panduan agen
 
-Terminal riset kripto, saham AS/Indonesia, komoditas dan valas. Jurnal simulasi bersama tanpa order broker.
-React/Vite dan Cloudflare Pages (web, `/api/`). Supabase untuk login, Postgres, izin dan otomasi.
+Riset kripto, saham AS/Indonesia, komoditas dan valas. Jurnal simulasi bersama tanpa broker.
+React/Vite, Cloudflare Pages (`/api/`), Supabase Auth/Postgres.
 
 - Untuk `/graphify`, dahulukan **graphify** (`~/.Codex/skills/graphify/SKILL.md`) atau instruksi terpasang.
 - Cek `git status --short`. Jaga edit pengguna termasuk berkas baru/staged. Baca fungsi, pemanggil dan tes.
-- Lindungi token, isi `.env`, kunci server, webhook privat dan data pengguna, termasuk di log/contoh.
-- **Efisiensi token** — Pakai konteks. Baca ulang hanya bagian terkait bila perlu atau berubah.
+- Rahasiakan token, `.env`, kunci, webhook privat dan data pengguna termasuk di log/contoh.
+- Hemat token. Baca ulang hanya bagian terkait.
 - **Pemeliharaan AGENTS.md** — Tiap edit kode, otomatis koreksi panduan terkait dan laporkan. Cek contoh rumus di browser/jurnal/backtest.
   - Verifikasi **5.500–6.000 token** (`tiktoken`, `o200k_base`) dan maksimal **250 baris** tiap revisi. Tanpa dokumen tambahan atau `docs/`.
 
 ## Menjalankan proyek
 
-- Node.js, `npm ci` di akar repo. Bila belum ada, buat `.env` dari [.env.example](.env.example). Isi VITE_SUPABASE_URL dan VITE_SUPABASE_PUBLISHABLE_KEY proyek dev.
-- `npm run dev` → `/terminal/market` (bisa mengakses penyedia). `npm run wrangler` → Pages port 8888, [binding AI](wrangler.toml) Copilot jarak jauh.
-- `npm run build` (TypeScript + Vite), `npm run preview` (sajikan `dist/`). Lihat [skrip proyek](package.json).
+- Node.js, `npm ci`. Jika perlu, buat `.env` dari [.env.example](.env.example). Isi VITE_SUPABASE_URL dan VITE_SUPABASE_PUBLISHABLE_KEY dev.
+- `npm run dev` → `/terminal/market` (akses penyedia). `npm run wrangler` → Pages 8888, [AI](wrangler.toml) memakai kuota asli.
+- [Skrip](package.json) `npm run build` → `dist/`, `npm run preview`.
 
 ## Peta kode
 
-`src/main.tsx` → `src/app/{providers,router}/index.tsx` → `src/pages/` → `src/features/`. Alias `@/` = `src/`. Cari simbol dengan `rg`.
+`src/main.tsx` → `src/app/{providers,router}/index.tsx` → `src/pages/` → `src/features/`. `@/` = `src/`.
 
 | Tugas | Mulai di | Tes (`tests/*.test.mjs`) |
 |---|---|---|
@@ -42,7 +42,7 @@ React/Vite dan Cloudflare Pages (web, `/api/`). Supabase untuk login, Postgres, 
 - Hapus duplikat simbol. Cari `?symbol=` sebelum filter, `?trade=<id>` lintas periode bila perlu (RLS).
 - Acuan perubahan kripto = close terakhir pada/sebelum 24 jam lalu, cadangan metadata. Aset lain mengutamakan close sesi lalu.
 
-Interval browser (QueryClient) bawaan 5 menit, harga per simbol/rentang/interval 30 menit, jurnal/episode 1 menit, rasio publik 5 menit.
+Cache browser/rasio publik 5 menit, harga per simbol/rentang/interval 30 menit, jurnal/episode 1 menit.
 
 | [Cache proxy](functions/api/_shared/proxy.ts) terpisah (`/api/`) | Sumber | Segar | Ekstra saat gagal |
 |---|---|---|---|
@@ -53,10 +53,14 @@ Interval browser (QueryClient) bawaan 5 menit, harga per simbol/rentang/interval
 | etf-flows, crypto-sentiment | TFTC, Alternative.me, DefiLlama | 1 jam | 24 jam |
 | cot | CFTC | 12 jam | 7 hari |
 
-- [Vite](vite.config.ts) melayani enam pola data tanpa cache Edge. fetchDominance langsung dari CoinGecko.
-- Kalender = rilis bulanan + MSCI statis. Cek WIB. availableCalendarData menyembunyikan acara jika pemeriksaan sumber lewat 6 jam 30 menit.
-- [Copilot](functions/api/chat.ts) `POST /api/chat` memvalidasi sesi Supabase. Maks 32 KiB/request, konteks 24 KiB, 20 pesan, 2.000 karakter/pesan, 16.000 total.
-- [SSE](src/features/chat/chat-stream.ts) hingga `[DONE]`, putus dini → incomplete. Uji kalkulasi dan pencarian pasar dengan data sintetis.
+- [Vite](vite.config.ts) tanpa cache Edge. fetchDominance langsung dari CoinGecko.
+- Kalender WIB + MSCI statis. availableCalendarData menyembunyikan sumber > 6,5 jam.
+- [Sensei](functions/api/chat.ts) `POST /api/chat` Supabase. 32 KiB, konteks 24 KiB, 20 × 2.000 karakter, total 16.000.
+- Harga, persen, agenda, RR sederhana tanpa AI. Hindari tiga gaya harga terakhir. Ungkapan Islami/obrolan.
+- Harga + cerita → komentar tervalidasi (96 token) dan fakta server. Gagal → fakta saja.
+- Gemma 4 → claim_sensei_call (5/menit, 20/hari UTC/akun). 4006 → jeda hingga 07.00 WIB.
+- SSE tanpa `[DONE]` → incomplete. Panel desktop 12 px di atas tombol. Uji lokal tanpa AI, batal, fokus, draf, ganti akun (bersih).
+- Tiga saran acak tiap buka/chat baru, fokus aset aktif. Stabil saat mengetik/layar penuh.
 
 ## Dari harga ke sinyal
 
@@ -221,17 +225,17 @@ Cek [migrasi](supabase/migrations/) berurutan, RLS, RPC dan trigger terbaru. Pub
 
 ### Uji risiko lokal dengan data sintetis
 
-1. asset-discovery mengabaikan galat baca posisi. Uji agar planDiscovery tidak menonaktifkan simbol otomatis lama dengan posisi terbuka.
-2. daily-summary memakai `openRows ?? []` setelah klaim. Galat bisa menyamarkan posisi lama sebagai periode kosong. Uji pelepasan klaim.
-3. Episode browser tanpa paginasi, cron per 1.000 baris. Respons terpotong → posisi aktif bisa pending. Uji urutan stabil 999/1.000/1.001 baris.
-4. Rekap mengambil harga tiap simbol terbuka, formatter hanya memakai jumlah posisi. Bandingkan hasil dengan/tanpa floatingPct.
+1. Galat baca posisi di asset-discovery → planDiscovery harus menjaga simbol otomatis berposisi terbuka.
+2. daily-summary setelah klaim → `openRows ?? []` bisa menyamarkan galat. Uji pelepasan klaim.
+3. Episode browser tanpa paginasi bisa pending. Uji urutan stabil 999/1.000/1.001 baris vs cron per 1.000.
+4. Rekap mengambil harga tapi hanya menampilkan jumlah posisi. Uji tanpa floatingPct.
 
 ## Diagnosis, pengujian dan rilis
 
 - Harga lama → cek quoteTime, dataUpdatedAt, header `X-Rabalaba-{Cache,Checked-At,Upstream-Status,Stale-Reason}`, 429, 5xx dan jaringan.
 - Jurnal macet → cek `cron.job_run_details`, HTTP, skipped, usia keputusan dan emitError. Penulisan bisa parsial. Cocokkan progressed, closed dan emitted dengan DB sebelum mengulang.
-- Notifikasi → bandingkan alerts_total dan alerted. Cek DISCORD_WEBHOOK_URL tanpa mencetak nilai. Pisahkan tujuan uji dan produksi.
-- Tes terarah `node --test tests/signal-episode.test.mjs`. Tiap edit kode jalankan `npm test`, `npm run lint` dan `npm run build`.
+- Notifikasi → bandingkan alerts_total dan alerted. Pisahkan DISCORD_WEBHOOK_URL uji dan produksi. Rahasiakan nilainya.
+- Chat `node --test tests/chat*.test.mjs`. Tiap edit kode → `npm test`, `npm run lint` dan `npm run build`.
 - Uji LONG/SHORT, stop+TP satu lilin, gap, baca ulang, data usang, posisi lama, tamu, batas trial, premium, blokir dan admin.
 - Browser dan Edge berbagi `src/core/`. Jaga [edge-engine.ts](src/core/edge-engine.ts) bebas React, DOM dan jaringan. Setelah perubahan jalankan `npm run build:edge`. Jangan edit/commit tiga `_engine.mjs` hasilnya.
 - [ENGINE_REVISION](scripts/engine-source.mjs) mencakup nama dan isi semua .ts di `src/core`, `src/constants` dan `src/types` termasuk komentar. Adapter `src/services/` di luar hash.

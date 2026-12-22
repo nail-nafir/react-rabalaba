@@ -9,7 +9,6 @@ interface UIState {
   isPageLoading: boolean;
   activeResearchContext: TerminalResearchContext | null;
   activePageContext: PageResearchContext | null;
-  researchSessionId: number;
   researchCopilotRequestId: number;
 }
 
@@ -17,7 +16,6 @@ const initialState: UIState = {
   isPageLoading: false,
   activeResearchContext: null,
   activePageContext: null,
-  researchSessionId: 0,
   researchCopilotRequestId: 0,
 };
 
@@ -45,12 +43,12 @@ const uiSlice = createSlice({
       action: PayloadAction<TerminalResearchContext>,
     ) {
       state.activeResearchContext = action.payload;
-      state.researchSessionId += 1;
       state.researchCopilotRequestId += 1;
     },
     clearResearchContext(state) {
       state.activeResearchContext = null;
       state.activePageContext = null;
+      state.researchCopilotRequestId = 0;
     },
   },
 });

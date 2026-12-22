@@ -10,6 +10,7 @@ import type { QueryFilters } from "@tanstack/react-query";
 import { supabase } from "@/services/supabase/client";
 import { queryClient } from "@/app/config/query-client";
 import { store } from "@/store";
+import { uiActions } from "@/store/slices/ui-slice";
 import { authActions } from "@/store/slices/auth-slice";
 import { useAppSelector } from "@/store/hooks";
 
@@ -45,6 +46,9 @@ function initAuth() {
   });
   supabase.auth.onAuthStateChange((event, session) => {
     const previous = store.getState().auth.session;
+    if (previous && previous.user.id !== session?.user.id) {
+      store.dispatch(uiActions.clearResearchContext());
+    }
     const signedIn = event === "SIGNED_IN" && previous?.access_token !== session?.access_token;
     if (event === "SIGNED_OUT" || event === "USER_UPDATED" || signedIn) {
       // Verifying the current admin's password also emits SIGNED_IN. Refresh

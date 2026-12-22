@@ -56,6 +56,7 @@ export function buildChartData(
   marketContexts: MarketResearchContext[],
 ) {
   const assets: ChartAsset[] = [
+    ...marketContexts,
     ...(terminalContext
       ? [
           {
@@ -67,7 +68,6 @@ export function buildChartData(
           },
         ]
       : []),
-    ...marketContexts,
   ];
   const selected = spec.symbols.map((symbol) =>
     assets.find((asset) => asset.symbol.toUpperCase() === symbol.toUpperCase()),
@@ -224,13 +224,10 @@ export function buildSetupChartModel(
   terminalContext: TerminalResearchContext | null,
   marketContexts: MarketResearchContext[],
 ): SetupChartModel | null {
-  const asset: SetupAsset | undefined =
-    (terminalContext?.symbol.toUpperCase() === symbol.toUpperCase()
-      ? terminalContext
-      : undefined) ??
-    marketContexts.find(
-      (context) => context.symbol.toUpperCase() === symbol.toUpperCase(),
-    );
+  const terminal = terminalContext?.symbol.toUpperCase() === symbol.toUpperCase() ? terminalContext : undefined;
+  const market = marketContexts.find((context) => context.symbol.toUpperCase() === symbol.toUpperCase());
+  // A journal position keeps its own levels even when a fresh chart is requested.
+  const asset = terminal?.position ? terminal : market ?? terminal;
   if (!asset || !Array.isArray(asset.recentCandles)) return null;
 
   const candles = [
