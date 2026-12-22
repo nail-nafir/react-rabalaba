@@ -28,6 +28,7 @@ import { TradeSetupChart, TradeSetupChartSettings } from "./trade-setup-chart";
 import {
   computeChartStats,
   isHourlyCandleSeries,
+  resampleChartTimeframe,
   type ChartShareSnapshot,
   type ChartTimeframe,
 } from "../model/chart-indicators";
@@ -418,12 +419,16 @@ function AssetDetailDialogContent({
     [candles, currentPrice],
   );
 
+  const [chartTf, setChartTf] = useState<ChartTimeframe>("1h");
+  const hourlySeries = useMemo(() => isHourlyCandleSeries(candles), [candles]);
+  const effectiveTf: ChartTimeframe = hourlySeries ? chartTf : "1h";
   const researchContext = useMemo<TerminalResearchContext | null>(() => {
     if (!enriched) return null;
     return buildAssetResearchContext({
       asset: enriched,
       signalStatus,
-      candles,
+      candles: resampleChartTimeframe(candles, effectiveTf),
+      chartTimeframe: hourlySeries ? effectiveTf : undefined,
       backtest,
       marketContext: {
         crypto: marketContext,
@@ -435,6 +440,8 @@ function AssetDetailDialogContent({
   }, [
     backtest,
     candles,
+    effectiveTf,
+    hourlySeries,
     enriched,
     idxContext,
     macro,
@@ -445,7 +452,6 @@ function AssetDetailDialogContent({
 
   const { isSharing, shareSetup } = useShareSetup();
   const chartSnapshotRef = useRef<ChartShareSnapshot | null>(null);
-  const [chartTf, setChartTf] = useState<ChartTimeframe>("1h");
   const [showRibbon, setShowRibbon] = useState(true);
   const [showKeyLevels, setShowKeyLevels] = useState(true);
   const [showEma20, setShowEma20] = useState(false);
@@ -457,9 +463,6 @@ function AssetDetailDialogContent({
   const [showStochRsi, setShowStochRsi] = useState(false);
   const [showZones, setShowZones] = useState(true);
   const [showGrid, setShowGrid] = useState(true);
-
-  const hourlySeries = useMemo(() => isHourlyCandleSeries(candles), [candles]);
-  const effectiveTf: ChartTimeframe = hourlySeries ? chartTf : "1h";
 
   const handleShare = () => {
     if (!outlook || !tradingPlan || !asset || !querySymbol) return;

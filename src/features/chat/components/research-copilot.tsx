@@ -1,5 +1,7 @@
 import {
   Children,
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useMemo,
@@ -10,19 +12,11 @@ import {
   isValidElement,
   type ReactNode,
 } from "react";
+import { Dialog } from "radix-ui";
 import { Link, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import {
-  CartesianGrid,
-  Line,
-  LineChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import {
@@ -32,21 +26,17 @@ import {
   BotIcon,
   CheckIcon,
   CopyIcon,
-  Clock3Icon,
-  Globe2Icon,
+  Maximize2Icon,
+  Minimize2Icon,
   LogInIcon,
   PlusIcon,
   RefreshCcwIcon,
-  ShieldCheckIcon,
-  SlidersHorizontalIcon,
   SquareIcon,
-  TargetIcon,
-  TrendingUpIcon,
   XIcon,
-  ZapIcon,
 } from "lucide-react";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Button } from "@/components/ui/button";
+import { Card, CardDescription, CardHeader } from "@/components/ui/card";
 import {
   Empty,
   EmptyContent,
@@ -63,7 +53,6 @@ import {
   InputGroupText,
   InputGroupTextarea,
 } from "@/components/ui/input-group";
-import { Marker, MarkerContent } from "@/components/ui/marker";
 import {
   Message,
   MessageContent,
@@ -77,13 +66,6 @@ import {
   MessageScrollerProvider,
   MessageScrollerViewport,
 } from "@/components/ui/message-scroller";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Spinner } from "@/components/ui/spinner";
 import {
@@ -92,16 +74,18 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { useAuth } from "@/features/auth/hooks/use-auth";
+import { useMediaQuery } from "@/hooks/use-media-query";
 import { buildLoginRedirect } from "@/lib/auth-redirect";
 import { BADGE } from "@/constants/taxonomy/palette";
 import {
   streamChat,
   type ChatMessage,
+  type ChatStage,
   type ChatStreamErrorCode,
 } from "@/features/chat/chat-stream";
 import { visibleContextCount } from "@/features/chat/context-overflow";
 import { inlineBadge } from "@/features/chat/inline-badge";
-import { useMediaQuery } from "@/hooks/use-media-query";
+import { drawSuggestions } from "@/features/chat/suggestions";
 import {
   formatResearchTimestamp,
   type MarketResearchContext,
@@ -109,13 +93,7 @@ import {
   type TerminalResearchContext,
 } from "@/features/chat/terminal-context";
 import { refreshMarketContext } from "@/features/chat/market-context";
-import { AssistantSetupChart } from "@/features/chat/components/assistant-setup-chart";
-import {
-  buildChartData,
-  buildSetupChartModel,
-  parseChartSpec,
-  type ChartSpec,
-} from "@/features/chat/chart-model";
+import { parseChartSpec } from "@/features/chat/chart-model";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { uiActions } from "@/store/slices/ui-slice";
 
@@ -126,6 +104,7 @@ const TERMINAL_BADGE_CLASSNAME = cn(
   BADGE.accent.bg,
   BADGE.accent.text,
   BADGE.accent.border,
+  "dark:text-purple-300",
 );
 
 const CHAT_KEYCAP_CLASSNAME =
@@ -133,57 +112,6 @@ const CHAT_KEYCAP_CLASSNAME =
 
 const CHAT_GHOST_CONTROL_CLASSNAME =
   "rounded-md text-muted-foreground transition-colors duration-200 hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 motion-reduce:transition-none";
-
-const PROMPT_TEMPLATE_CONFIG = [
-  {
-    key: "thesis",
-    icon: TrendingUpIcon,
-    accent:
-      "text-emerald-400 bg-emerald-500/10 border-emerald-500/20 group-hover:bg-emerald-500/20",
-  },
-  {
-    key: "invalidation",
-    icon: TargetIcon,
-    accent:
-      "text-amber-400 bg-amber-500/10 border-amber-500/20 group-hover:bg-amber-500/20",
-  },
-  {
-    key: "risk",
-    icon: ShieldCheckIcon,
-    accent:
-      "text-primary bg-primary/10 border-primary/20 group-hover:bg-primary/20",
-  },
-  {
-    key: "entry",
-    icon: LogInIcon,
-    accent:
-      "text-primary bg-primary/10 border-primary/20 group-hover:bg-primary/20",
-  },
-  {
-    key: "context",
-    icon: Globe2Icon,
-    accent:
-      "text-emerald-400 bg-emerald-500/10 border-emerald-500/20 group-hover:bg-emerald-500/20",
-  },
-  {
-    key: "management",
-    icon: SlidersHorizontalIcon,
-    accent:
-      "text-amber-400 bg-amber-500/10 border-amber-500/20 group-hover:bg-amber-500/20",
-  },
-  {
-    key: "catalyst",
-    icon: ZapIcon,
-    accent:
-      "text-primary bg-primary/10 border-primary/20 group-hover:bg-primary/20",
-  },
-  {
-    key: "timeframe",
-    icon: Clock3Icon,
-    accent:
-      "text-amber-400 bg-amber-500/10 border-amber-500/20 group-hover:bg-amber-500/20",
-  },
-] as const;
 
 const CHAT_MARKDOWN_ALLOWED_ELEMENTS = [
   "p",
@@ -224,136 +152,7 @@ function markdownText(children: ReactNode): string {
     .join("");
 }
 
-function AssistantChart({
-  spec,
-  terminalContext,
-  marketContexts,
-}: {
-  spec: ChartSpec | null;
-  terminalContext: TerminalResearchContext | null;
-  marketContexts: MarketResearchContext[];
-}) {
-  const { t } = useTranslation();
-  const unavailable = (
-    <div className="rounded-lg border border-border bg-muted/20 px-3 py-2 text-xs text-muted-foreground">
-      {t("chat.chart_unavailable")}
-    </div>
-  );
-  if (!spec) return unavailable;
-  if (spec.type === "setup") {
-    const setup = buildSetupChartModel(
-      spec.symbols[0],
-      terminalContext,
-      marketContexts,
-    );
-    return setup ? <AssistantSetupChart model={setup} /> : unavailable;
-  }
-  const model = buildChartData(spec, terminalContext, marketContexts);
-  if (!model) return unavailable;
-
-  const title =
-    spec.type === "price" ? t("chat.chart_price") : t("chat.chart_relative");
-  const colors = [
-    "var(--color-chart-1)",
-    "var(--color-chart-2)",
-    "var(--color-chart-3)",
-  ];
-  const formatter = (value: number) =>
-    spec.type === "relativePerformance"
-      ? `${value > 0 ? "+" : ""}${value.toFixed(1)}%`
-      : new Intl.NumberFormat(undefined, {
-          maximumSignificantDigits: 6,
-        }).format(value);
-
-  return (
-    <figure className="min-w-0 overflow-hidden rounded-lg border border-border bg-background/50 p-3">
-      <figcaption className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs font-medium">
-        <span>{title}</span>
-        {model.stale ? (
-          <Badge
-            variant="outline"
-            className="border-amber-500/30 text-amber-500"
-          >
-            {t("chat.stale_data")}
-          </Badge>
-        ) : null}
-      </figcaption>
-      <div
-        className="h-44 min-w-0 sm:h-52"
-        role="img"
-        aria-label={`${title}: ${spec.symbols.join(", ")}`}
-      >
-        <ResponsiveContainer width="100%" height="100%" minWidth={0}>
-          <LineChart data={model.data} accessibilityLayer>
-            <CartesianGrid
-              strokeDasharray="3 3"
-              stroke="var(--border)"
-              vertical={false}
-            />
-            <XAxis
-              dataKey="time"
-              minTickGap={28}
-              tickLine={false}
-              axisLine={false}
-              tick={{ fontSize: 10, fill: "var(--muted-foreground)" }}
-            />
-            <YAxis
-              width={48}
-              tickLine={false}
-              axisLine={false}
-              tick={{ fontSize: 10, fill: "var(--muted-foreground)" }}
-              tickFormatter={(value) => formatter(Number(value))}
-            />
-            <Tooltip
-              formatter={(value) => formatter(Number(value))}
-              labelFormatter={(_, payload) =>
-                String(payload?.[0]?.payload?.time ?? "")
-              }
-              contentStyle={{
-                background: "var(--card)",
-                border: "1px solid var(--border)",
-                borderRadius: 8,
-                fontSize: 12,
-              }}
-            />
-            {model.assets.map((asset, index) => (
-              <Line
-                key={asset.symbol}
-                type="monotone"
-                dataKey={asset.symbol}
-                name={asset.symbol}
-                stroke={colors[index % colors.length]}
-                strokeWidth={2}
-                dot={false}
-                activeDot={{ r: 3 }}
-                isAnimationActive={false}
-              />
-            ))}
-          </LineChart>
-        </ResponsiveContainer>
-      </div>
-      <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
-        {model.assets.map((asset, index) => (
-          <span key={asset.symbol} className="inline-flex items-center gap-1.5">
-            <span
-              className="size-2 rounded-full"
-              style={{ backgroundColor: colors[index % colors.length] }}
-            />
-            {asset.symbol}
-          </span>
-        ))}
-      </div>
-      <p className="sr-only">
-        {model.assets
-          .map((asset) => {
-            const candle = asset.recentCandles.at(-1);
-            return `${asset.symbol}: ${candle?.close ?? ""}`;
-          })
-          .join(". ")}
-      </p>
-    </figure>
-  );
-}
+const AssistantChart = lazy(() => import("./assistant-chart"));
 
 function AssistantCodeBlock({
   children,
@@ -376,22 +175,20 @@ function AssistantCodeBlock({
   const language = props?.className?.match(/language-([\w-]+)/)?.[1] ?? "";
   if (language === "chart") {
     const spec = parseChartSpec(source);
-    if (streaming && !spec) {
-      return (
-        <div
-          role="status"
-          className="flex h-44 items-center justify-center text-xs text-muted-foreground sm:h-52"
-        >
-          {t("chat.chart_loading")}
-        </div>
-      );
-    }
+    const loading = (
+      <div role="status" className="flex h-44 items-center justify-center text-xs text-muted-foreground sm:h-52">
+        {t("chat.chart_loading")}
+      </div>
+    );
+    if (streaming && !spec) return loading;
     return (
-      <AssistantChart
-        spec={spec}
-        terminalContext={terminalContext}
-        marketContexts={marketContexts}
-      />
+      <Suspense fallback={loading}>
+        <AssistantChart
+          spec={spec}
+          terminalContext={terminalContext}
+          marketContexts={marketContexts}
+        />
+      </Suspense>
     );
   }
 
@@ -478,8 +275,8 @@ function createChatMarkdownComponents(
     ul: ({ children }) => (
       <ul className="list-disc space-y-1.5 pl-5">{children}</ul>
     ),
-    ol: ({ children }) => (
-      <ol className="list-decimal space-y-1.5 pl-5">{children}</ol>
+    ol: ({ children, start }) => (
+      <ol start={start} className="list-decimal space-y-1.5 pl-5">{children}</ol>
     ),
     li: ({ children }) => <li>{children}</li>,
     strong: ({ children }) => (
@@ -501,12 +298,12 @@ function createChatMarkdownComponents(
       const badge = inlineBadge(value, symbols);
       if (badge) {
         const tone = badge.tone === "negative"
-          ? "border-rose-500/30 bg-rose-500/10 text-rose-500"
+          ? "border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300"
           : badge.tone === "warning"
-            ? "border-amber-500/30 bg-amber-500/10 text-amber-500"
+            ? "border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300"
             : badge.tone === "positive"
-              ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-500"
-              : "border-primary/30 bg-primary/10 text-primary";
+              ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300"
+              : "border-primary/30 bg-primary/10 text-primary dark:text-purple-300";
         return (
           <Badge
             variant="outline"
@@ -531,16 +328,25 @@ function createChatMarkdownComponents(
         {children}
       </AssistantCodeBlock>
     ),
+    td: ({ children, style }) => (
+      <td
+        style={style}
+        className={cn((style?.textAlign === "right" || symbols.has(markdownText(children).trim().toUpperCase())) && "whitespace-nowrap")}
+      >
+        {children}
+      </td>
+    ),
     table: ({ children }) => (
-      <div className="max-w-full overflow-x-auto rounded-lg border border-border/60">
-        <table className="min-w-md w-full border-collapse text-left text-[0.9em] [&_td]:border-t [&_td]:border-border/60 [&_td]:px-3 [&_td]:py-2 [&_th]:border-b [&_th]:border-border [&_th]:bg-background/60 [&_th]:px-3 [&_th]:py-2 [&_th]:font-semibold">
+      <div tabIndex={0} className="max-w-full overflow-x-auto rounded-lg border border-border focus-visible:outline-primary">
+        <table className="w-full border-collapse text-left text-[0.94em] leading-snug tabular-nums wrap-normal [&_td]:border-t [&_td]:border-border [&_td]:px-1.5 [&_td]:py-2 sm:[&_td]:px-3 [&_th]:bg-muted [&_th]:px-1.5 [&_th]:py-2 sm:[&_th]:px-3 [&_th]:font-semibold [&_th]:text-muted-foreground">
           {children}
         </table>
       </div>
     ),
-    a: ({ children, ...props }) => (
+    a: ({ children, href, title }) => (
       <a
-        {...props}
+        href={href}
+        title={title}
         target="_blank"
         rel="noopener noreferrer"
         className="wrap-break-word text-primary underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -580,32 +386,6 @@ export function AssistantMarkdown({
   );
 }
 
-function randomPromptTemplates() {
-  const accents = [
-    ...new Set(PROMPT_TEMPLATE_CONFIG.map(({ accent }) => accent)),
-  ];
-
-  return accents.map((accent) => {
-    const candidates = PROMPT_TEMPLATE_CONFIG.filter(
-      (template) => template.accent === accent,
-    );
-    return candidates[Math.floor(Math.random() * candidates.length)];
-  });
-}
-
-type ChatSessionSnapshot = {
-  messages: ChatMessage[];
-  draft: string;
-  error: ChatError | null;
-  failedUserId: string | null;
-  promptTemplateConfig: ReturnType<typeof randomPromptTemplates>;
-};
-
-type ChatSessionStore = {
-  sessionId: number;
-  snapshot: ChatSessionSnapshot | null;
-};
-
 function errorKind(error: unknown): ChatError {
   if (typeof error === "object" && error !== null && "code" in error) {
     if (
@@ -625,33 +405,28 @@ function errorKind(error: unknown): ChatError {
   return "unavailable";
 }
 
-function ThinkingStatus() {
+function Sources({ message }: { message: ChatMessage }) {
   const { t } = useTranslation();
-  const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
-  const [step, setStep] = useState(0);
-  useEffect(() => {
-    if (reducedMotion) return;
-    const timer = setInterval(
-      () => setStep((current) => (current + 1) % 3),
-      3_000,
-    );
-    return () => clearInterval(timer);
-  }, [reducedMotion]);
-  const keys = ["thinking", "thinking_1", "thinking_2"] as const;
+  if (!message.sources?.length) return null;
   return (
-    <Marker role="status" className="min-h-10 text-xs">
-      <span className="sr-only">{t("chat.thinking")}</span>
-      <MarkerContent
-        aria-hidden="true"
-        className={cn("text-xs font-medium", !reducedMotion && "shimmer")}
-      >
-        {t(`chat.${keys[reducedMotion ? 0 : step]}`)}
-      </MarkerContent>
-    </Marker>
+    <details className="mt-3 text-xs text-muted-foreground">
+      <summary className="w-fit cursor-pointer rounded py-1 hover:text-foreground focus-visible:outline-primary">
+        {t("chat.sources")} ({message.sources.length})
+      </summary>
+      <ul className="mt-1 space-y-1 border-l border-border pl-3">
+        {message.sources.map((item, index) => (
+          <li key={index}>
+            {t(`chat.source.${item.kind}`)} · {item.label}
+            {item.timestamp ? " · " + formatResearchTimestamp(item.timestamp) : ""}
+            {item.stale && <strong> · {t("chat.stale_data")}</strong>}
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
 
-type ContextBadgeItem = { key: string; label: string; remove: () => void };
+type ContextBadgeItem = { key: string; label: string; timestamp: string; remove: () => void };
 
 function ContextChip({
   item,
@@ -665,6 +440,7 @@ function ContextChip({
   const { t } = useTranslation();
   return (
     <span
+      title={item.timestamp}
       className={cn(
         "relative inline-flex min-h-11 min-w-0 items-center sm:min-h-5",
         primary ? "shrink" : "shrink-0",
@@ -741,7 +517,7 @@ function ContextBadges({
   return (
     <div
       ref={containerRef}
-      className="relative flex min-w-0 items-start gap-2"
+      className="relative flex w-full min-w-0 items-start gap-2"
       aria-label={t("chat.context_label")}
     >
       <div
@@ -820,67 +596,48 @@ function ContextBadges({
   );
 }
 
+type PanelControls = {
+  floating: boolean;
+  toggleSize?: () => void;
+};
+
 function ChatSession({
+  promptKeys,
+  refreshSuggestions,
+  panel,
   accessToken,
   terminalContext,
   pageContext,
-  sessionStore,
 }: {
+  promptKeys: string[];
+  refreshSuggestions: (previous: string[]) => void;
+  panel: PanelControls;
   accessToken: string;
   terminalContext: TerminalResearchContext | null;
   pageContext: PageResearchContext | null;
-  sessionStore: ChatSessionStore;
 }) {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
-  const sessionStoreRef = useRef(sessionStore);
-  const initialSnapshot = sessionStore.snapshot;
-  const [messages, setMessages] = useState<ChatMessage[]>(
-    () => initialSnapshot?.messages ?? [],
-  );
-  const [draft, setDraft] = useState(() => initialSnapshot?.draft ?? "");
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<ChatError | null>(
-    () => initialSnapshot?.error ?? null,
-  );
-  const [failedUserId, setFailedUserId] = useState<string | null>(
-    () => initialSnapshot?.failedUserId ?? null,
-  );
+  const [stage, setStage] = useState<ChatStage | "request">("request");
+  const [error, setError] = useState<ChatError | null>(null);
+  const [failedUserId, setFailedUserId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [hiddenContextKeys, setHiddenContextKeys] = useState<Set<string>>(
     () => new Set(),
   );
-  const [promptTemplateConfig, setPromptTemplateConfig] = useState(
-    () => initialSnapshot?.promptTemplateConfig ?? randomPromptTemplates(),
-  );
   const abortRef = useRef<AbortController | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const lastStarters = useRef(promptKeys);
 
+  // Reopening a conversation with messages doesn't show the prepared suggestions.
   useEffect(() => {
-    sessionStoreRef.current.snapshot = {
-      messages,
-      draft,
-      error,
-      failedUserId,
-      promptTemplateConfig,
-    };
-  }, [draft, error, failedUserId, messages, promptTemplateConfig]);
+    if (!messages.length && !error) lastStarters.current = promptKeys;
+  }, [messages.length, error, promptKeys]);
 
-  useEffect(() => {
-    const store = sessionStoreRef.current;
-    return () => {
-      abortRef.current?.abort();
-      const snapshot = store.snapshot;
-      if (snapshot) {
-        store.snapshot = {
-          ...snapshot,
-          messages: snapshot.messages.filter(
-            (message) => message.role === "user" || message.content,
-          ),
-        };
-      }
-    };
-  }, []);
+  useEffect(() => () => abortRef.current?.abort(), []);
 
   async function requestAssistant(history: ChatMessage[]) {
     const controller = new AbortController();
@@ -891,6 +648,7 @@ function ChatSession({
 
     abortRef.current = controller;
     setBusy(true);
+    setStage("request");
     setError(null);
     setFailedUserId(null);
 
@@ -899,9 +657,6 @@ function ChatSession({
         message.id === userTurn?.id
           ? {
               ...message,
-              terminalContext: hiddenContextKeys.has("terminal")
-                ? null
-                : message.terminalContext,
               marketContexts: (message.marketContexts ?? [])
                 .filter(
                   (context) =>
@@ -952,14 +707,20 @@ function ChatSession({
             ),
           );
         },
+        (update) => {
+          if (abortRef.current !== controller || controller.signal.aborted) return;
+          if ("stage" in update) setStage(update.stage);
+          else setMessages((current) => current.map((message) =>
+            message.id === assistantId ? { ...message, sources: update.sources } : message,
+          ));
+        },
       );
       if (!receivedText) throw new Error("Empty chat response");
     } catch (requestError) {
       if (abortRef.current !== controller || controller.signal.aborted) return;
       setMessages((current) =>
-        current.filter(
-          (message) => message.id !== assistantId || message.content,
-        ),
+        current.filter((message) => message.id !== assistantId || message.content)
+          .map((message) => message.id === assistantId ? { ...message, interrupted: "incomplete" } : message),
       );
       setError(errorKind(requestError));
       setFailedUserId(failedId ?? null);
@@ -1008,20 +769,23 @@ function ChatSession({
     abortRef.current = null;
     setBusy(false);
     setMessages((current) =>
-      current.filter((message) => message.role === "user" || message.content),
+      current.map((message, index) =>
+        index === current.length - 1 && message.role === "assistant"
+          ? { ...message, interrupted: "stopped" }
+          : message,
+      ),
     );
   }
 
   function newChat() {
     stop();
-    sessionStoreRef.current.snapshot = null;
+    refreshSuggestions(lastStarters.current);
     setMessages([]);
     setDraft("");
     setError(null);
     setFailedUserId(null);
     setCopiedId(null);
     setHiddenContextKeys(new Set());
-    setPromptTemplateConfig(randomPromptTemplates());
     dispatch(uiActions.setResearchContext(null));
     inputRef.current?.focus();
   }
@@ -1054,10 +818,8 @@ function ChatSession({
   }
 
   function clearContext(kind: "terminal" | "market", symbol?: string) {
-    setHiddenContextKeys((current) =>
-      new Set(current).add(kind === "market" ? `market:${symbol}` : kind),
-    );
     if (kind === "terminal") dispatch(uiActions.setResearchContext(null));
+    else setHiddenContextKeys((current) => new Set(current).add(`market:${symbol}`));
   }
 
   const latestUserMessage = messages.findLast(
@@ -1066,24 +828,27 @@ function ChatSession({
   const sessionContext = terminalContext;
   const sessionMarketContexts = (
     latestUserMessage?.marketContexts ?? []
-  ).filter((context) => !hiddenContextKeys.has(`market:${context.symbol}`));
-  const promptTemplates = promptTemplateConfig.map((template) => ({
-    ...template,
-    text: t(`chat.prompts.${template.key}`),
+  ).filter((context) => context.symbol !== sessionContext?.symbol && !hiddenContextKeys.has(`market:${context.symbol}`));
+  const symbol = terminalContext?.symbol.replace(/\.JK$|-USD$/, "");
+  const promptTemplates = promptKeys.map((key) => ({
+    key,
+    text: t(`chat.prompts.${key}`, { symbol }),
   }));
 
   const lastMessage = messages.at(-1);
   const waitingForFirstToken =
-    busy && lastMessage?.role === "assistant" && !lastMessage?.content;
+    busy && lastMessage?.role === "assistant" && (!lastMessage.content || stage !== "answer");
   const failedIndex = failedUserId
     ? messages.findIndex((message) => message.id === failedUserId)
     : -1;
+  const signalLabel = (status?: string) =>
+    status ? t(`chat.status.${status}`, { defaultValue: status }) : "";
   const contextSummary = sessionContext
     ? [
         sessionContext.symbol,
         sessionContext.kind === "trade"
           ? sessionContext.position?.status
-          : sessionContext.signalStatus,
+          : signalLabel(sessionContext.signalStatus),
         sessionContext.timeframe,
       ]
         .filter(Boolean)
@@ -1099,20 +864,19 @@ function ChatSession({
       ? [
           {
             key: "terminal",
-            label: [contextSummary, contextTimestamp]
-              .filter(Boolean)
-              .join(" · "),
+            label: contextSummary,
+            timestamp: contextTimestamp,
             remove: () => clearContext("terminal"),
           },
         ]
       : []),
     ...sessionMarketContexts.map((context) => ({
       key: `market:${context.symbol}`,
+      timestamp: formatResearchTimestamp(context.quoteTime ?? context.capturedAt),
       label: [
         context.symbol,
-        context.signalStatus,
+        signalLabel(context.signalStatus),
         context.timeframe,
-        formatResearchTimestamp(context.quoteTime ?? context.capturedAt),
       ]
         .filter(Boolean)
         .join(" · "),
@@ -1121,15 +885,11 @@ function ChatSession({
   ];
 
   return (
-    <div className="flex h-full min-h-0 flex-1 flex-col">
+    <SenseiPanel {...panel}>
       {messages.length > 0 || contextItems.length > 0 ? (
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border/40 bg-muted/15 px-3 py-1.5 md:px-4 md:py-2">
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-            <span
-              className="size-1.5 shrink-0 rounded-full bg-primary"
-              aria-hidden="true"
-            />
-            <span className="truncate text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+            <span className={cn("text-xs font-medium text-muted-foreground", contextItems.length && "sr-only")}>
               {t("chat.messages_label")}
             </span>
             {contextItems.length > 0 ? (
@@ -1154,19 +914,19 @@ function ChatSession({
       ) : null}
 
       <div className="min-h-0 flex-1 overflow-hidden">
-        <MessageScrollerProvider>
+        <MessageScrollerProvider autoScroll defaultScrollPosition="last-anchor" scrollPreviousItemPeek={0}>
           <MessageScroller aria-busy={busy}>
             <MessageScrollerViewport aria-label={t("chat.messages_label")}>
               <MessageScrollerContent
-                className="gap-3 p-3 md:gap-4 md:p-4"
+                className="mx-auto w-full max-w-3xl gap-5 px-4 py-5 sm:px-6"
                 role="log"
                 aria-live="polite"
                 aria-relevant="additions text"
               >
                 {!messages.length && !error ? (
                   <MessageScrollerItem className="my-auto flex min-h-full flex-col justify-center py-2">
-                    <Empty className="min-h-full px-1">
-                      <EmptyHeader className="w-full items-start space-y-1.5">
+                    <Empty className="mx-auto min-h-full max-w-lg px-1">
+                      <EmptyHeader className="w-full max-w-none items-start space-y-1.5">
                         <div className="w-full space-y-1 text-left">
                           <EmptyTitle className="text-left text-base font-bold tracking-tight leading-snug text-foreground sm:text-lg">
                             {t("chat.empty_title")}
@@ -1176,45 +936,17 @@ function ChatSession({
                           </EmptyDescription>
                         </div>
                       </EmptyHeader>
-                      <EmptyContent className="mt-2.5 w-full items-stretch gap-1.5 px-0 md:mt-3 md:gap-2 md:px-1">
+                      <EmptyContent className="mt-3 w-full max-w-none items-stretch gap-0 divide-y divide-border border-y border-border">
                         {promptTemplates.map((template) => (
-                          <Card
+                          <button
                             key={template.key}
-                            role="button"
-                            tabIndex={0}
-                            aria-label={template.text}
-                            className="group w-full cursor-pointer select-none rounded-lg border border-border py-0 transition-colors duration-200 hover:border-primary hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 motion-reduce:transition-none md:rounded-xl md:py-4"
+                            type="button"
                             onClick={() => applyPromptTemplate(template.text)}
-                            onKeyDown={(event) => {
-                              if (event.key === "Enter" || event.key === " ") {
-                                event.preventDefault();
-                                applyPromptTemplate(template.text);
-                              }
-                            }}
+                            className="group flex min-h-12 w-full cursor-pointer items-center justify-between gap-3 px-1 py-2.5 text-left text-sm hover:bg-muted focus-visible:outline-primary"
                           >
-                            <CardContent className="flex min-h-12 h-full items-center justify-between gap-2.5 px-3 py-2 md:min-h-0 md:gap-3 md:px-4 md:py-0">
-                              <div className="flex min-w-0 flex-1 items-center gap-2.5 md:gap-3">
-                                <div
-                                  className={cn(
-                                    "flex size-7 shrink-0 items-center justify-center rounded-lg border transition-colors md:size-7.5",
-                                    template.accent,
-                                  )}
-                                >
-                                  <template.icon
-                                    className="size-3.5"
-                                    aria-hidden="true"
-                                  />
-                                </div>
-                                <span className="truncate text-xs font-medium text-foreground/90 group-hover:text-foreground">
-                                  {template.text}
-                                </span>
-                              </div>
-                              <ArrowUpRightIcon
-                                className="size-3.5 shrink-0 text-muted-foreground/40 transition-colors group-hover:text-primary md:size-4"
-                                aria-hidden="true"
-                              />
-                            </CardContent>
-                          </Card>
+                            {template.text}
+                            <ArrowUpRightIcon className="size-4 shrink-0 text-muted-foreground group-hover:text-primary" aria-hidden="true" />
+                          </button>
                         ))}
                       </EmptyContent>
                     </Empty>
@@ -1222,11 +954,11 @@ function ChatSession({
                 ) : null}
 
                 {messages.map((message, index) =>
-                  message.content ? (
+                  message.content || message.interrupted ? (
                     <MessageScrollerItem
                       key={message.id}
                       messageId={message.id}
-                      scrollAnchor={message.role === "user"}
+                      scrollAnchor={message === latestUserMessage}
                     >
                       <Message
                         align={message.role === "user" ? "end" : "start"}
@@ -1240,7 +972,7 @@ function ChatSession({
                           }
                         >
                           {message.role === "assistant" ? (
-                            <div className="w-full space-y-2 wrap-break-word text-xs leading-relaxed sm:text-sm sm:leading-relaxed">
+                            <div className="w-full min-w-0 space-y-3 wrap-anywhere text-sm leading-relaxed sm:text-[15px]">
                               <AssistantMarkdown
                                 content={message.content}
                                 streaming={
@@ -1251,6 +983,10 @@ function ChatSession({
                                 }
                                 marketContexts={message.marketContexts ?? []}
                               />
+                              <Sources message={message} />
+                              {message.interrupted && (
+                                <p className="text-xs font-medium text-muted-foreground">{t(`chat.${message.interrupted}`)}</p>
+                              )}
                             </div>
                           ) : (
                             <Bubble
@@ -1258,7 +994,7 @@ function ChatSession({
                               variant="default"
                               className="max-w-full"
                             >
-                              <BubbleContent className="px-3.5 py-2.5 text-xs leading-relaxed sm:text-sm sm:leading-relaxed">
+                              <BubbleContent className="rounded-2xl bg-muted px-4 py-2.5 text-sm leading-relaxed text-foreground">
                                 <span className="whitespace-pre-wrap wrap-break-word">
                                   {message.content}
                                 </span>
@@ -1266,7 +1002,7 @@ function ChatSession({
                             </Bubble>
                           )}
                           {message.role === "assistant" ? (
-                            <MessageFooter className="gap-1 pt-1">
+                            <MessageFooter className="gap-1 px-0 pt-1">
                               <Button
                                 type="button"
                                 variant="ghost"
@@ -1275,6 +1011,7 @@ function ChatSession({
                                   "size-11 sm:size-8",
                                   CHAT_GHOST_CONTROL_CLASSNAME,
                                 )}
+                                disabled={!message.content}
                                 aria-label={t("chat.copy")}
                                 title={t("chat.copy")}
                                 onClick={() =>
@@ -1283,7 +1020,7 @@ function ChatSession({
                               >
                                 {copiedId === message.id ? (
                                   <CheckIcon
-                                    className="size-3.5 text-emerald-500"
+                                    className="size-3.5 text-emerald-800 dark:text-emerald-300"
                                     aria-hidden="true"
                                   />
                                 ) : (
@@ -1326,7 +1063,10 @@ function ChatSession({
                   <MessageScrollerItem>
                     <Message className="py-1">
                       <MessageContent className="w-full">
-                        <ThinkingStatus key={lastMessage.id} />
+                        <span role="status" className="flex items-center gap-2 py-1 text-sm text-muted-foreground">
+                          <Spinner className="size-3.5 motion-reduce:animate-none" aria-hidden="true" />
+                          {t(`chat.stage.${stage}`)}
+                        </span>
                       </MessageContent>
                     </Message>
                   </MessageScrollerItem>
@@ -1376,7 +1116,7 @@ function ChatSession({
       </div>
 
       <form
-        className="w-full shrink-0 border-t border-border bg-card px-3 py-2 md:px-4 md:py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] md:pb-3"
+        className="mx-auto w-full max-w-3xl shrink-0 bg-card px-3 pt-1 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:px-5 sm:pb-4"
         aria-busy={busy}
         onSubmit={handleSubmit}
       >
@@ -1385,28 +1125,27 @@ function ChatSession({
             <FieldLabel htmlFor="research-copilot-input" className="sr-only">
               {t("chat.input_label")}
             </FieldLabel>
-            <InputGroup className="rounded-xl border border-border bg-card shadow-xs transition-colors duration-200 focus-within:border-primary/60 focus-within:ring-2 focus-within:ring-primary/20">
+            <InputGroup className="rounded-2xl border border-input bg-background has-disabled:opacity-100 dark:has-disabled:bg-input/30 shadow-xs transition-colors duration-200 focus-within:border-primary/60 focus-within:ring-2 focus-within:ring-primary/20">
               <InputGroupTextarea
                 ref={inputRef}
                 id="research-copilot-input"
                 rows={1}
                 maxLength={2_000}
-                className="max-h-32 min-h-10 overflow-y-auto px-3 py-1.5 text-sm leading-relaxed md:px-3.5 md:py-2"
+                className="max-h-[min(8rem,22dvh)] min-h-10 placeholder:text-muted-foreground overflow-y-auto px-3 py-2 text-base leading-relaxed md:px-3.5 md:text-sm"
                 placeholder={t("chat.placeholder")}
                 aria-describedby="research-copilot-hint"
                 value={draft}
-                disabled={busy}
                 onChange={(event) => setDraft(event.target.value)}
                 onKeyDown={handleKeyDown}
               />
               <InputGroupAddon
                 align="block-end"
-                className="flex w-full items-center justify-between border-t border-border px-2.5 py-1 md:px-3 md:py-1.5"
+                className="flex w-full items-center justify-between px-2.5 py-1 md:px-3 md:py-1.5"
               >
                 <InputGroupText
                   id="research-copilot-hint"
                   aria-label={t("chat.composer_hint")}
-                  className="flex min-w-0 flex-1 flex-wrap items-center gap-1 text-[11px] text-muted-foreground/70"
+                  className="sr-only flex min-w-0 flex-1 flex-wrap items-center gap-1 text-[11px] text-muted-foreground sm:not-sr-only sm:flex"
                 >
                   <kbd className={CHAT_KEYCAP_CLASSNAME}>Enter</kbd>
                   <span>{t("chat.composer_send")}</span>
@@ -1443,14 +1182,50 @@ function ChatSession({
           </Field>
         </FieldGroup>
       </form>
-    </div>
+    </SenseiPanel>
   );
 }
 
 export function ResearchCopilot() {
+  const auth = useAuth();
+  return <ResearchRoom key={auth.user?.id ?? "guest"} {...auth} />;
+}
+
+function SenseiIcon({ framed = false }: { framed?: boolean }) {
+  const signedIn = useAppSelector((state) => Boolean(state.auth.user));
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        "relative inline-flex shrink-0 items-center justify-center",
+        framed && "size-8 rounded-xl border border-primary/30 bg-primary/10 text-primary shadow-inner md:size-9 dark:text-purple-300",
+      )}
+    >
+      <BotIcon className={framed ? "size-4 md:size-4.5" : "size-4.5"} />
+      <span className={cn(
+        "absolute size-2 rounded-full border border-card",
+        signedIn ? "bg-emerald-500" : "bg-muted-foreground",
+        framed ? "-top-0.5 -right-0.5" : "-top-1 -right-1",
+      )} />
+    </span>
+  );
+}
+
+function SenseiBrand() {
+  const { t } = useTranslation();
+  return (
+    <>
+      <span className="min-w-0 truncate font-bold uppercase tracking-tight text-foreground">RabaLaba</span>
+      <Badge variant="outline" className={TERMINAL_BADGE_CLASSNAME}>
+        {t("chat.sensei")}
+      </Badge>
+    </>
+  );
+}
+
+function ResearchRoom({ session, user, ready }: ReturnType<typeof useAuth>) {
   const { t } = useTranslation();
   const location = useLocation();
-  const { session, user, ready } = useAuth();
   const dispatch = useAppDispatch();
   const activeResearchContext = useAppSelector(
     (state) => state.ui.activeResearchContext,
@@ -1458,18 +1233,17 @@ export function ResearchCopilot() {
   const activePageContext = useAppSelector(
     (state) => state.ui.activePageContext,
   );
-  const researchSessionId = useAppSelector(
-    (state) => state.ui.researchSessionId,
-  );
   const researchCopilotRequestId = useAppSelector(
     (state) => state.ui.researchCopilotRequestId,
   );
   const [manualOpen, setManualOpen] = useState(false);
   const [dismissedRequestId, setDismissedRequestId] = useState(0);
-  const chatSessionStore = useMemo<ChatSessionStore>(
-    () => ({ sessionId: researchSessionId, snapshot: null }),
-    [researchSessionId],
-  );
+  const [expanded, setExpanded] = useState(false);
+  const canFloat = useMediaQuery("(min-width: 48rem) and (min-height: 28rem)");
+  const panel = {
+    floating: canFloat && !expanded,
+    toggleSize: canFloat ? () => setExpanded(!expanded) : undefined,
+  };
   const open = manualOpen || researchCopilotRequestId > dismissedRequestId;
   const shortcutHint = t("chat.shortcut_hint");
   const loginPath = buildLoginRedirect(
@@ -1486,6 +1260,11 @@ export function ResearchCopilot() {
         : null;
   const pageContext =
     activePageContext?.kind === currentPage ? activePageContext : null;
+  const [suggestions, setSuggestions] = useState(() => drawSuggestions());
+  const promptKeys = suggestions[activeResearchContext?.kind ?? pageContext?.kind ?? "general"];
+  const refreshSuggestions = useCallback((previous: string[]) => {
+    setSuggestions(drawSuggestions(previous));
+  }, []);
 
   useEffect(() => {
     if (ready && !user) dispatch(uiActions.clearResearchContext());
@@ -1494,10 +1273,14 @@ export function ResearchCopilot() {
   const handleOpenChange = useCallback(
     (nextOpen: boolean) => {
       setManualOpen(nextOpen);
-      if (nextOpen) dispatch(uiActions.setResearchContext(null));
-      if (!nextOpen) setDismissedRequestId(researchCopilotRequestId);
+      if (!nextOpen) {
+        // The next open can also come directly from an asset or journal dialog.
+        refreshSuggestions(promptKeys);
+        setExpanded(false);
+        setDismissedRequestId(researchCopilotRequestId);
+      }
     },
-    [dispatch, researchCopilotRequestId],
+    [promptKeys, refreshSuggestions, researchCopilotRequestId],
   );
 
   useEffect(() => {
@@ -1515,7 +1298,7 @@ export function ResearchCopilot() {
         event.ctrlKey ||
         event.altKey ||
         event.repeat ||
-        isEditable
+        isEditable || (!open && document.querySelector('[role="dialog"][data-state="open"]'))
       ) {
         return;
       }
@@ -1529,55 +1312,95 @@ export function ResearchCopilot() {
   }, [handleOpenChange, open]);
 
   return (
-    <Popover open={open} onOpenChange={handleOpenChange} modal={false}>
-      <PopoverTrigger asChild>
+    <Dialog.Root open={open} onOpenChange={handleOpenChange} modal={!panel.floating}>
+      <Dialog.Trigger asChild>
         <Button
           type="button"
           variant="ghost"
           size="lg"
-          className="group fixed inset-x-0 bottom-[calc(5.25rem+env(safe-area-inset-bottom))] z-40 mx-auto flex h-11 min-h-11 min-w-0 w-fit max-w-[calc(100vw-2rem)] cursor-pointer items-center justify-start gap-2 rounded-xl border border-border bg-card/45 px-3 py-0 text-card-foreground ring-1 ring-foreground/10 backdrop-blur-xs transition-colors duration-200 hover:bg-card/60 data-[state=open]:bg-card/60 focus-visible:ring-2 focus-visible:ring-ring/50 motion-reduce:transition-none md:bottom-6 md:h-9 md:min-h-0 md:min-w-90 md:w-fit md:justify-start md:gap-2 md:rounded-xl md:px-3.5"
-          aria-label={`${t("chat.open")}. ${shortcutHint}`}
-          title={`${t("chat.open")} · ${shortcutHint}`}
+          className="fixed inset-x-0 bottom-[calc(5.25rem+env(safe-area-inset-bottom))] z-40 mx-auto h-11 w-fit max-w-[calc(100vw-2rem)] justify-start gap-2 rounded-xl border-border bg-card/45 px-3 text-card-foreground ring-1 ring-foreground/10 backdrop-blur-xs transition-colors duration-200 hover:bg-card/60 data-[state=open]:bg-card/60 focus-visible:ring-2 motion-reduce:transition-none md:bottom-6 md:h-9 md:min-w-90 md:px-3.5"
+          aria-label={t("chat.open")}
+          title={t("chat.open") + " · " + shortcutHint}
           aria-keyshortcuts="Shift+/"
         >
-          <span className="relative inline-flex size-4.5 shrink-0 items-center justify-center">
-            <BotIcon className="size-4.5 shrink-0" aria-hidden="true" />
-            <span className="absolute -top-1 -right-1 flex size-2">
-              <span className="absolute inline-flex size-full animate-ping rounded-full bg-emerald-400 opacity-75 motion-reduce:animate-none" />
-              <span className="relative inline-flex size-2 rounded-full border border-card bg-emerald-500" />
-            </span>
+          <SenseiIcon />
+          <span className="flex min-w-0 flex-1 items-center gap-1.5 text-xs">
+            <SenseiBrand />
           </span>
-          <span className="flex min-w-0 flex-1 items-center gap-1.5 whitespace-nowrap">
-            <span className="min-w-0 truncate text-xs font-bold uppercase tracking-tight text-foreground transition-colors group-hover:text-white group-data-[state=open]:text-white">
-              RabaLaba
-            </span>
-            <Badge
-              variant="outline"
-              className={cn("shrink-0", TERMINAL_BADGE_CLASSNAME)}
-            >
-              {t("chat.sensei")}
-            </Badge>
-          </span>
-          <kbd
-            className={cn(
-              "hidden shrink-0 md:ml-auto md:inline-flex",
-              CHAT_KEYCAP_CLASSNAME,
-            )}
-          >
+          <kbd className={cn("hidden shrink-0 md:ml-auto md:inline-flex", CHAT_KEYCAP_CLASSNAME)}>
             {shortcutHint}
           </kbd>
         </Button>
-      </PopoverTrigger>
+      </Dialog.Trigger>
+      {ready && session && user ? (
+        <ChatSession
+          promptKeys={promptKeys}
+          refreshSuggestions={refreshSuggestions}
+          panel={panel}
+          accessToken={session.access_token}
+          terminalContext={activeResearchContext}
+          pageContext={pageContext}
+        />
+      ) : (
+        <SenseiPanel {...panel}>
+          {!ready ? (
+            <div className="m-auto"><Spinner aria-label={t("chat.loading")} /></div>
+          ) : (
+            <Empty className="h-full">
+              <EmptyHeader>
+                <EmptyMedia variant="icon"><BotIcon aria-hidden="true" /></EmptyMedia>
+                <EmptyTitle>{t("chat.login_title")}</EmptyTitle>
+                <EmptyDescription>{t("chat.login_description")}</EmptyDescription>
+              </EmptyHeader>
+              <EmptyContent>
+                <Button asChild size="lg">
+                  <Link to={loginPath}>
+                    <LogInIcon data-icon="inline-start" />
+                    {t("common.actions.login")}
+                  </Link>
+                </Button>
+              </EmptyContent>
+            </Empty>
+          )}
+        </SenseiPanel>
+      )}
+    </Dialog.Root>
+  );
+}
 
-      <PopoverContent
-        forceMount
-        side="top"
-        align="center"
-        sideOffset={12}
-        collisionPadding={12}
-        aria-label={t("chat.title")}
-        aria-hidden={!open}
-        onFocusOutside={(event) => event.preventDefault()}
+// The visual viewport shrinks on mobile keyboards even when 100dvh does not.
+function followKeyboard(panel: HTMLDivElement | null) {
+  const viewport = window.visualViewport;
+  if (!panel || !viewport) return;
+  const update = () => {
+    const covered = Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop);
+    panel.style.setProperty("--chat-height", viewport.height + "px");
+    panel.style.setProperty("--chat-top", viewport.offsetTop + "px");
+    panel.style.setProperty("--chat-covered", covered + "px");
+    panel.toggleAttribute("data-short", viewport.height < 440);
+  };
+  update();
+  viewport.addEventListener("resize", update);
+  viewport.addEventListener("scroll", update);
+  return () => {
+    viewport.removeEventListener("resize", update);
+    viewport.removeEventListener("scroll", update);
+  };
+}
+
+function SenseiPanel({
+  floating,
+  toggleSize,
+  children,
+}: PanelControls & { children: ReactNode }) {
+  const { t } = useTranslation();
+  const expandLabel = t(floating ? "chat.expand" : "chat.collapse");
+  return (
+    <Dialog.Portal>
+      <Dialog.Overlay className="fixed inset-0 z-50" />
+      <Dialog.Content
+        asChild
+        ref={followKeyboard}
         onOpenAutoFocus={(event) => {
           const input = document.getElementById("research-copilot-input");
           if (input instanceof HTMLTextAreaElement) {
@@ -1585,97 +1408,66 @@ export function ResearchCopilot() {
             input.focus({ preventScroll: true });
           }
         }}
-        className={cn(
-          "w-auto max-w-none overflow-visible border-0 bg-transparent p-0 shadow-none ring-0 transition-[opacity,transform] duration-200 ease-out motion-reduce:animate-none motion-reduce:transition-none",
-          !open && "invisible pointer-events-none translate-y-2 opacity-0",
-        )}
+        onCloseAutoFocus={(event) => {
+          // Radix replaces the dialog on a mode switch. Only return focus on a real close.
+          if (event.target instanceof HTMLElement && document.getElementById(event.target.id)) {
+            event.preventDefault();
+          }
+        }}
       >
         <Card
-          id="rabalaba-sensei-panel"
-          className="flex w-[calc(100vw-3rem)] h-110 min-h-0 flex-col gap-0 overflow-hidden rounded-xl border border-border bg-card py-0 shadow-2xl transition-all md:w-170 sm:h-140"
+          className={cn(
+            "fixed inset-x-0 z-50 mx-auto min-h-0 gap-0 overflow-hidden py-0 outline-none",
+            // 24px bottom inset + 36px launcher + 12px gap.
+            floating
+              ? "bottom-18 -translate-y-[var(--chat-covered,0px)] h-140 max-h-[calc(var(--chat-height,100dvh)-5.25rem)] w-170 max-w-[calc(100vw-3rem)] border border-border shadow-2xl"
+              : "top-[var(--chat-top,0px)] h-[var(--chat-height,100dvh)] w-full rounded-none pt-[env(safe-area-inset-top)] ring-0",
+          )}
         >
           <CardHeader className="shrink-0 border-b border-border bg-card px-3 py-2.5 md:px-5 md:py-3.5">
-            <div className="flex items-center gap-2.5 md:gap-3">
-              <div className="relative flex size-8 shrink-0 items-center justify-center rounded-xl border border-primary/30 bg-primary/10 text-primary shadow-inner md:size-9">
-                <BotIcon className="size-4 md:size-4.5" aria-hidden="true" />
-                <span className="absolute -top-0.5 -right-0.5 flex size-2">
-                  <span className="absolute inline-flex size-full animate-ping rounded-full bg-emerald-400 opacity-75 motion-reduce:animate-none" />
-                  <span className="relative inline-flex size-2 rounded-full border border-card bg-emerald-500" />
-                </span>
-              </div>
+            <div className="flex min-w-0 items-center gap-2.5 md:gap-3">
+              <SenseiIcon framed />
               <div className="min-w-0 flex-1">
-                <div className="flex min-w-0 items-center gap-1.5 whitespace-nowrap">
-                  <CardTitle className="min-w-0 truncate text-base font-bold uppercase tracking-tight text-foreground leading-snug">
-                    RabaLaba
-                  </CardTitle>
-                  <Badge
-                    variant="outline"
-                    className={cn("shrink-0", TERMINAL_BADGE_CLASSNAME)}
-                  >
-                    {t("chat.sensei")}
-                  </Badge>
-                </div>
-                <CardDescription className="mt-0.5 text-xs text-muted-foreground leading-relaxed">
-                  {t("chat.description")}
-                </CardDescription>
+                <Dialog.Title className="flex items-center gap-1.5 font-heading text-base leading-snug">
+                  <SenseiBrand />
+                </Dialog.Title>
+                <Dialog.Description asChild>
+                  <CardDescription className="mt-0.5 text-xs leading-relaxed group-data-short/card:sr-only">
+                    {t("chat.description")}
+                  </CardDescription>
+                </Dialog.Description>
               </div>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                className={cn(
-                  "size-11 shrink-0 sm:size-8",
-                  CHAT_GHOST_CONTROL_CLASSNAME,
-                )}
-                aria-label={t("chat.close")}
-                title={t("chat.close")}
-                onClick={() => handleOpenChange(false)}
-              >
-                <XIcon className="size-4" aria-hidden="true" />
-              </Button>
+              {toggleSize && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className={cn("h-8 gap-1.5", CHAT_GHOST_CONTROL_CLASSNAME)}
+                  aria-label={expandLabel}
+                  title={expandLabel}
+                  onClick={toggleSize}
+                >
+                  {floating ? <Maximize2Icon aria-hidden="true" /> : <Minimize2Icon aria-hidden="true" />}
+                  {expandLabel}
+                </Button>
+              )}
+              <Dialog.Close asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  className={cn("size-11 md:size-8", CHAT_GHOST_CONTROL_CLASSNAME)}
+                  aria-label={t("chat.close")}
+                  title={t("chat.close")}
+                >
+                  <XIcon aria-hidden="true" />
+                </Button>
+              </Dialog.Close>
             </div>
           </CardHeader>
-
-          <CardContent className="flex min-h-0 flex-1 flex-col p-0">
-            {!ready ? (
-              <div className="flex h-full items-center justify-center">
-                <Spinner
-                  aria-label={t("chat.loading")}
-                  className="motion-reduce:animate-none"
-                />
-              </div>
-            ) : session && user ? (
-              <ChatSession
-                key={`${user.id}:${researchSessionId}`}
-                accessToken={session.access_token}
-                terminalContext={activeResearchContext}
-                pageContext={pageContext}
-                sessionStore={chatSessionStore}
-              />
-            ) : (
-              <Empty className="h-full">
-                <EmptyHeader>
-                  <EmptyMedia variant="icon">
-                    <BotIcon aria-hidden="true" />
-                  </EmptyMedia>
-                  <EmptyTitle>{t("chat.login_title")}</EmptyTitle>
-                  <EmptyDescription>
-                    {t("chat.login_description")}
-                  </EmptyDescription>
-                </EmptyHeader>
-                <EmptyContent>
-                  <Button asChild size="lg">
-                    <Link to={loginPath}>
-                      <LogInIcon data-icon="inline-start" />
-                      {t("common.actions.login")}
-                    </Link>
-                  </Button>
-                </EmptyContent>
-              </Empty>
-            )}
-          </CardContent>
+          {children}
         </Card>
-      </PopoverContent>
-    </Popover>
+      </Dialog.Content>
+    </Dialog.Portal>
   );
 }

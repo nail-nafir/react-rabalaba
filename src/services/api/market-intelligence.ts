@@ -5,7 +5,7 @@ import type {
   CryptoSentimentPayload,
 } from "@/features/market/model/market-intelligence";
 
-const derivativeResponseSchema = z.object({
+export const derivativeResponseSchema = z.object({
   checkedAt: z.number().int().positive(),
   items: z.array(
     z.object({
@@ -18,7 +18,7 @@ const derivativeResponseSchema = z.object({
   ),
 });
 
-const sentimentResponseSchema = z.object({
+export const sentimentResponseSchema = z.object({
   checkedAt: z.number().int().positive(),
   fearAndGreed: z
     .object({
@@ -37,7 +37,7 @@ const sentimentResponseSchema = z.object({
     .nullable(),
 });
 
-const cotResponseSchema = z.object({
+export const cotResponseSchema = z.object({
   checkedAt: z.number().int().positive(),
   items: z.array(
     z.object({

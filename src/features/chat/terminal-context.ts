@@ -1,6 +1,9 @@
 export const MAX_RESEARCH_CONTEXT_CANDLES = 50;
 
 const RESEARCH_TIMESTAMP_FORMATTER = new Intl.DateTimeFormat("id-ID", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
   hour: "2-digit",
   minute: "2-digit",
   hourCycle: "h23",
@@ -73,6 +76,7 @@ export type PageResearchContext =
 
 export type MarketResearchContext = {
   source: "Yahoo Finance";
+  currency?: string;
   symbol: string;
   name: string;
   assetType: string;

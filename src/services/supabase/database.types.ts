@@ -435,6 +435,10 @@ export interface Database {
     };
     Views: Record<string, never>;
     Functions: {
+      claim_sensei_call: {
+        Args: Record<string, never>;
+        Returns: boolean;
+      };
       /** Authenticated-safe projection of the active journal period settings. */
       get_journal_period_config: {
         Args: Record<string, never>;

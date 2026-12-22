@@ -7,7 +7,19 @@ import type {
 export type ChatRole = "user" | "assistant";
 export type ChatStreamErrorCode = "rate" | "unavailable" | "incomplete";
 
+export const CHAT_STAGES = ["market", "calendar", "learn", "journal", "account", "calculate", "answer"] as const;
+export type ChatStage = typeof CHAT_STAGES[number];
+export type ChatSource = {
+  kind: "market" | "calendar" | "learn" | "journal" | "account" | "calculator";
+  label: string;
+  timestamp?: number;
+  stale?: boolean;
+};
+export type ChatUpdate = { stage: ChatStage } | { sources: ChatSource[] };
+
 export type ChatMessage = {
+  sources?: ChatSource[];
+  interrupted?: "stopped" | "incomplete";
   id: string;
   role: ChatRole;
   content: string;
@@ -87,6 +99,7 @@ export async function readChatStream(
   onText: (text: string) => void,
   onMarketContexts?: (contexts: MarketResearchContext[]) => void,
   signal?: AbortSignal,
+  onUpdate?: (update: ChatUpdate) => void,
 ) {
   for await (const value of readChatEvents(stream, signal)) {
     if (value === "[DONE]") return;
@@ -97,6 +110,14 @@ export async function readChatStream(
     }
     if (Array.isArray(value.marketContexts) && value.marketContexts.length <= 3) {
       onMarketContexts?.(value.marketContexts as MarketResearchContext[]);
+    }
+    if (CHAT_STAGES.some((stage) => stage === value.stage)) {
+      onUpdate?.({ stage: value.stage as ChatStage });
+    }
+    if (Array.isArray(value.sources) && value.sources.length <= 12 &&
+      value.sources.every((source) => isRecord(source) && typeof source.label === "string" &&
+        ["market", "calendar", "learn", "journal", "account", "calculator"].includes(String(source.kind)))) {
+      onUpdate?.({ sources: value.sources as ChatSource[] });
     }
     const text = chatEventText(value);
     if (text) onText(text);
@@ -111,7 +132,10 @@ function requestMessages(messages: ChatMessage[]) {
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index];
     if (selected.length === 20) break;
-    if (!message.content) continue;
+    if (!message.content || message.interrupted) continue;
+    // Retain private replies locally. Re-check permissions and fetch fresh records for follow-ups.
+    if (message.role === "assistant" && (message.terminalContext?.position ||
+      message.sources?.some((source) => source.kind === "journal" || source.kind === "account"))) continue;
 
     const content = message.content.slice(0, 2_000);
     if (characters + content.length > 16_000) break;
@@ -123,14 +147,85 @@ function requestMessages(messages: ChatMessage[]) {
   return selected;
 }
 
+const encoder = new TextEncoder();
+const bytes = (value: unknown) => encoder.encode(JSON.stringify(value)).byteLength;
+
+// Only actual conversation counts. A chart label, code sample or sign-off is not a spoken expression.
+export const chatExpression = /\b(?:astag[fh]*firullah\w*|alhamdu\s*lillah|ma(?:sya|sha)\s*allah|in(?:sya|sha)\s*allah|subhanallah|bismillah\w*|assala+mu[’' ]?alaikum|afwan|wa[’' ]?alaikum\s*(?:[au]s[ -]?)?salam|(?:semoga|may)\s+allah|wallahu\s+a[’']?lam|god willing)\b/i;
+
+export const chatMarkup = /(\x60\x60\x60[\s\S]*?\x60\x60\x60|\x60[^\x60\n]*\x60|^[ \t]*\|.*$)/gm;
+
+export function hasChatExpression(text: string) {
+  const prose = text.replace(chatMarkup, (part) => /^\x60[^\x60]/.test(part) ? "value" : "");
+  return prose.split(/[.!?\n]/).some((sentence) => {
+    const match = chatExpression.exec(sentence);
+    return match && (/^(?:wa.*salam|assala+mu.*alaikum)$/i.test(match[0]) || /[\p{L}\d]/u.test(sentence.slice(match.index + match[0].length)));
+  });
+}
+
+export const QUOTE_FOCUS = ["asset", "time", "lookup", "reference", "found"] as const;
+export type QuoteFocus = typeof QUOTE_FOCUS[number];
+
+// Only used by the browser for short factual replies. Never retain a
+// message, ticker or user identifier, or persist anything across page loads.
+const recentFocus: QuoteFocus[] = [];
+function nextQuoteFocus() {
+  const choices = QUOTE_FOCUS.filter(focus => !recentFocus.includes(focus));
+  const focus = choices[Math.floor(Math.random() * choices.length)]!;
+  recentFocus.unshift(focus);
+  if (recentFocus.length > 3) recentFocus.pop();
+  return focus;
+}
+
+export function chatPayload(messages: ChatMessage[]) {
+  const turn = messages.findLast((message) => message.role === "user");
+  const prior = messages.findLast((message) => message.role === "user" && message !== turn &&
+    message.terminalContext && message.terminalContext.symbol !== turn?.terminalContext?.symbol)?.terminalContext;
+  const expressed = messages.some((message) => message.role === "assistant" && !message.interrupted &&
+    hasChatExpression(message.content));
+  const contexts = {
+    ...(turn?.terminalContext ? { terminalContext: { ...turn.terminalContext } } : {}),
+    ...(turn?.pageContext ? { pageContext: turn.pageContext } : {}),
+    ...(turn?.marketContexts?.length ? { marketContexts: turn.marketContexts.map((item) => ({ ...item })) } : {}),
+  };
+  // Keep full series in the UI. Fit evidence to the wire budget before trimming older dialogue.
+  const series = [...(contexts.marketContexts ?? []), ...(contexts.terminalContext ? [contexts.terminalContext] : [])];
+  const payload = {
+    ...contexts,
+    ...(expressed && { expressed }),
+    ...(turn && /\b(?:harga(?:nya)?|berapa|brp|kurs|prices?|quotes?|persen|perubahan|change|naik|turun|kalender|calendar|agenda|jadwal|events?|rilis|besok|tomorrow|cpi|fomc|nfp)\b/i.test(turn.content)
+      ? { quoteFocus: nextQuoteFocus() } : {}),
+    ...(prior && turn?.terminalContext && { previousAsset: { symbol: prior.symbol, timeframe: prior.timeframe } }),
+    messages: requestMessages(messages),
+  };
+  for (const count of [32, 16, 8, 2]) {
+    if (bytes(contexts) <= 24_576 && bytes(payload) <= 32_768) break;
+    for (const item of series) item.recentCandles = item.recentCandles.slice(-count);
+  }
+  while (contexts.marketContexts?.length && bytes(contexts) > 24_576) contexts.marketContexts.pop();
+  const active = contexts.terminalContext;
+  if (active && bytes(contexts) > 24_576) {
+    active.overlays = {};
+    active.marketContext = {};
+    active.backtest = null;
+  }
+  if (active && bytes(contexts) > 24_576) active.outlook = null;
+  while (payload.messages.length > 1 && bytes(payload) > 32_768) {
+    payload.messages.shift();
+    if (payload.messages[0]?.role === "assistant") payload.messages.shift();
+  }
+  while (payload.marketContexts?.length && bytes(payload) > 32_768) payload.marketContexts.pop();
+  return payload;
+}
+
 export async function streamChat(
   messages: ChatMessage[],
   accessToken: string,
   onText: (text: string) => void,
   signal: AbortSignal,
   onMarketContexts?: (contexts: MarketResearchContext[]) => void,
+  onUpdate?: (update: ChatUpdate) => void,
 ) {
-  const turn = messages.findLast((message) => message.role === "user");
   const response = await fetch("/api/chat", {
     method: "POST",
     headers: {
@@ -138,12 +233,7 @@ export async function streamChat(
       Authorization: `Bearer ${accessToken}`,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({
-      messages: requestMessages(messages),
-      ...(turn?.terminalContext ? { terminalContext: turn.terminalContext } : {}),
-      ...(turn?.pageContext ? { pageContext: turn.pageContext } : {}),
-      ...(turn?.marketContexts?.length ? { marketContexts: turn.marketContexts } : {}),
-    }),
+    body: JSON.stringify(chatPayload(messages)),
     signal,
   });
 
@@ -161,5 +251,5 @@ export async function streamChat(
   }
 
   if (!response.body) throw new Error("Chat response was empty");
-  await readChatStream(response.body, onText, onMarketContexts, signal);
+  await readChatStream(response.body, onText, onMarketContexts, signal, onUpdate);
 }

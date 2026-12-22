@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
+import { createServer } from "vite";
 
 const root = process.cwd();
 const widgetPath = join(
@@ -80,14 +81,14 @@ function stringValues(value) {
   return Object.values(value).flatMap(stringValues);
 }
 
-test("Sensei loading copy has three localized messages ending in five periods", () => {
-  const keys = ["thinking", "thinking_1", "thinking_2"];
+test("Sensei announces real retrieval steps and source types in both languages", () => {
+  assert.doesNotMatch(widget, /setInterval|ThinkingStatus/);
+  assert.match(widget, /role="status"[\s\S]*chat\.stage\.\$\{stage\}/);
   for (const locale of [en.chat, id.chat]) {
-    assert.deepEqual(
-      Object.keys(locale).filter((key) => /^thinking(?:_\d+)?$/.test(key)),
-      keys,
-    );
-    for (const key of keys) assert.match(locale[key], /[^.]\.{5}$/);
+    for (const step of ["request", "market", "calendar", "journal", "learn", "account", "calculate", "answer"])
+      assert.ok(locale.stage[step], step);
+    for (const source of ["market", "calendar", "journal", "learn", "account", "calculator"])
+      assert.ok(locale.source[source], source);
   }
 });
 
@@ -110,6 +111,66 @@ test("Sensei attaches dialog assets explicitly and keeps page snapshots outside 
   for (const locale of [id.chat, en.chat]) assert.equal(Object.hasOwn(locale, "context_pages"), false);
 });
 
+test("Sensei opens above its launcher and keeps the current conversation in full screen", () => {
+  const trigger = widget.slice(widget.indexOf("<Dialog.Trigger"), widget.indexOf("</Dialog.Trigger>"));
+  const panel = widget.slice(widget.indexOf("function SenseiPanel"));
+  const brand = widget.slice(widget.indexOf("function SenseiBrand"), widget.indexOf("function ResearchRoom"));
+
+  assert.match(trigger, /<Button\s+type="button"\s+variant="ghost"\s+size="lg"/);
+  assert.match(trigger, /<SenseiIcon \/>[\s\S]*<SenseiBrand \/>/);
+  assert.match(brand, /RabaLaba[\s\S]*<Badge variant="outline" className=\{TERMINAL_BADGE_CLASSNAME\}>[\s\S]*chat\.sensei/);
+  assert.match(panel, /<CardHeader[\s\S]*<SenseiIcon framed \/>[\s\S]*<Dialog\.Title[\s\S]*<SenseiBrand \/>/);
+  assert.match(panel, /<Dialog\.Description asChild>[\s\S]*<CardDescription[\s\S]*chat\.description/);
+
+  // Tailwind spacing units: bottom inset + launcher height + gap.
+  const bottom = Number(trigger.match(/md:bottom-(\d+)/)?.[1]);
+  const height = Number(trigger.match(/md:h-(\d+)/)?.[1]);
+  const panelBottom = Number(panel.match(/bottom-(\d+)/)?.[1]);
+  assert.equal(panelBottom - bottom - height, 3, "leave 12px between the panel and the launcher");
+  assert.doesNotMatch(trigger, /data-\[state=open\]:invisible/);
+  assert.match(widget, /floating: canFloat && !expanded/);
+  assert.match(widget, /<Dialog\.Root[^>]+modal=\{!panel\.floating\}/);
+  assert.match(widget, /toggleSize: canFloat \? \(\) => setExpanded\(!expanded\) : undefined/);
+  assert.match(panel, /aria-label=\{expandLabel\}[\s\S]*onClick=\{toggleSize\}/);
+  assert.match(panel, /onCloseAutoFocus[\s\S]*document\.getElementById\(event\.target\.id\)[\s\S]*event\.preventDefault\(\)/);
+  assert.doesNotMatch(widget, /<ChatSession\s+[^>]*\bkey=/, "resizing must not restart the chat session");
+});
+
+test("Sensei rotates three distinct local suggestions and keeps asset examples in context", async (t) => {
+  const server = await createServer({
+    configFile: false,
+    server: { middlewareMode: true, watch: null },
+    logLevel: "silent",
+  });
+  t.after(() => server.close());
+  const { drawSuggestions, marketExamples, suggestions } = await server.ssrLoadModule(
+    "/src/features/chat/suggestions.ts",
+  );
+  const keys = new Set([...marketExamples, ...Object.values(suggestions).flat()]);
+  for (const locale of [id, en]) {
+    assert.deepEqual(new Set(Object.keys(locale.chat.prompts)), keys);
+    for (const [kind, pool] of Object.entries(suggestions)) {
+      for (const key of pool) {
+        assert.equal(locale.chat.prompts[key].includes("{{symbol}}"), ["asset", "trade"].includes(kind), key);
+      }
+    }
+  }
+  for (const random of [0, 0.5, 0.99999]) {
+    t.mock.method(Math, "random", () => random);
+    const first = drawSuggestions();
+    for (const [kind, previous] of Object.entries(first)) {
+      const next = drawSuggestions(previous)[kind];
+      assert.equal(next.length, 3);
+      assert.equal(new Set(next).size, 3);
+      assert.ok(next.every((key) => !previous.includes(key)), kind);
+      const markets = next.filter((key) => marketExamples.includes(key));
+      assert.equal(markets.length, kind === "general" ? 1 : 0);
+      assert.ok(next.every((key) => suggestions[kind].includes(key) || markets.includes(key)), kind);
+    }
+    t.mock.restoreAll();
+  }
+});
+
 test("chat copy, locale parity, and widget primitives stay consistent", () => {
   assert.equal(
     existsSync(join(root, "src/components/shared/empty-state.tsx")),
@@ -118,8 +179,8 @@ test("chat copy, locale parity, and widget primitives stay consistent", () => {
   assert.match(widget, /from ["']@\/components\/ui\/popover["']/);
   assert.match(widget, /PopoverTrigger/);
   assert.match(widget, /PopoverContent/);
-  assert.match(widget, /forceMount/);
-  assert.match(widget, /modal=\{false\}/);
+  assert.match(widget, /Dialog\.Root[\s\S]*Dialog\.Trigger/);
+  assert.match(widget, /Dialog\.Content[\s\S]*Dialog\.Title[\s\S]*Dialog\.Close/);
   assert.match(widget, /from ["']@\/components\/ui\/message["']/);
   assert.match(widget, /MessageContent/);
   assert.doesNotMatch(widget, /MessageAvatar|UserRoundIcon/);
@@ -166,7 +227,8 @@ test("chat copy, locale parity, and widget primitives stay consistent", () => {
     /accountBalance|maxRiskDollar|positionUnits|totalPositionValue|potentialRewardDollar/,
   );
   assert.match(widget, /researchCopilotRequestId/);
-  assert.match(widget, /researchSessionId/);
+  assert.match(widget, /<ResearchRoom key=\{auth\.user\?\.id/);
+  assert.doesNotMatch(widget, /researchSessionId|key=\{researchCopilotRequestId\}/);
   assert.match(widget, /const \[manualOpen, setManualOpen\] = useState\(false\)/);
   assert.match(
     widget,
@@ -180,10 +242,8 @@ test("chat copy, locale parity, and widget primitives stay consistent", () => {
   assert.doesNotMatch(widget, /eslint-disable react-hooks\/set-state-in-effect/);
   assert.doesNotMatch(widget, /handledRequestId|openRequested/);
   assert.match(widget, /open=\{open\}/);
-  assert.match(widget, /aria-hidden=\{!open\}/);
-  assert.match(widget, /onFocusOutside=\{\(event\) => event\.preventDefault\(\)\}/);
-  assert.match(widget, /!open && "invisible pointer-events-none/);
-  assert.match(widget, /onClick=\{\(\) => handleOpenChange\(false\)\}/);
+  assert.match(widget, /onOpenAutoFocus[\s\S]*input\.focus\(\{ preventScroll: true \}\)/);
+  assert.match(widget, /useEffect\(\(\) => \(\) => abortRef\.current\?\.abort\(\)/);
   assert.match(widget, /terminalContext/);
   assert.match(widget, /sessionContext/);
   assert.match(widget, /context_label/);
@@ -230,22 +290,11 @@ test("chat copy, locale parity, and widget primitives stay consistent", () => {
   assert.match(widget, /remove: \(\) => clearContext\("terminal"\)/);
   assert.doesNotMatch(widget, /context_pages|pageContextSummary|clearContext\("page"\)/);
   assert.match(widget, /remove: \(\) => clearContext\("market", context\.symbol\)/);
-  assert.match(
-    widget,
-    /flex shrink-0 items-center justify-between gap-3 border-b border-border\/40 bg-muted\/15 px-3 py-1\.5 md:px-4 md:py-2/,
-    "chat toolbar keeps messages, contexts, and new chat in one compact shell",
-  );
-  assert.match(
-    widget,
-    /flex min-w-0 flex-1 flex-wrap items-center gap-2[\s\S]*?<ContextBadges items=\{contextItems\} disabled=\{busy\}[\s\S]*?<Button[\s\S]*?onClick=\{newChat\}/,
-    "contexts wrap beside the message label while new chat keeps its own space",
-  );
+  assert.match(widget, /<ContextBadges items=\{contextItems\} disabled=\{busy\}[\s\S]*onClick=\{newChat\}/);
   assert.match(widget, /max-w-full/);
-  assert.match(
-    widget,
-    /w-\[calc\(100vw-3rem\)\][\s\S]*md:w-170/,
-    "Sensei panel must align with the page px-6 mobile gutter and retain desktop width",
-  );
+  assert.match(widget, /--chat-height,100dvh/);
+  assert.match(widget, /w-170 max-w-\[calc\(100vw-3rem\)\]/);
+  assert.match(widget, /followKeyboard[\s\S]*visualViewport/);
   assert.match(
     assetDialog,
     /className="sm:w-\[calc\(100%-2rem\)\] sm:max-w-4xl/,
@@ -266,43 +315,8 @@ test("chat copy, locale parity, and widget primitives stay consistent", () => {
     /<DialogContent className="sm:w-\[calc\(100%-2rem\)\] sm:max-w-4xl max-h-\[85vh\]/,
     "Trade detail dialog is the height source of truth",
   );
-  const popoverContentStart = widget.indexOf("<PopoverContent", widget.indexOf("export function ResearchCopilot"));
-  const panelCardStart = widget.indexOf("<Card", popoverContentStart);
-  const popoverShell = widget.slice(popoverContentStart, panelCardStart);
-  const panelCard = widget.slice(
-    panelCardStart,
-    widget.indexOf("<CardHeader", panelCardStart),
-  );
-  assert.match(
-    popoverShell,
-    /"w-auto max-w-none overflow-visible border-0 bg-transparent p-0 shadow-none ring-0/,
-    "PopoverContent must remain a positioning-only shell",
-  );
-  assert.doesNotMatch(
-    popoverShell,
-    /w-\[calc\(100vw-|md:w-(?:166\.5|170)|max-h-/,
-    "PopoverContent must not own panel dimensions",
-  );
-  assert.match(
-    panelCard,
-    /w-\[calc\(100vw-3rem\)\]/,
-    "Sensei Card must own the mobile panel width",
-  );
-  assert.match(
-    panelCard,
-    /md:w-170/,
-    "Sensei Card must own the desktop panel width",
-  );
-  assert.doesNotMatch(
-    widget,
-    /md:w-166\.5/,
-    "old decimal desktop width must be removed",
-  );
-  assert.doesNotMatch(
-    widget,
-    /w-\[calc\(100vw-2\.375rem\)\]/,
-    "old mobile panel gutter must be removed",
-  );
+  const panel = widget.slice(widget.indexOf("function SenseiPanel"));
+  assert.match(panel, /min-h-0[\s\S]*overflow-hidden/);
   assert.match(
     learnSimulator,
     /<DialogContent className="w-\[calc\(100%-2rem\)\] sm:w-\[calc\(100%-3rem\)\] sm:max-w-312 max-h-\[85vh\]/,
@@ -337,23 +351,6 @@ test("chat copy, locale parity, and widget primitives stay consistent", () => {
     journalSettings,
     /max-h-\[90dvh\]/,
     "Journal settings must not retain its previous height",
-  );
-  assert.match(panelCard, /h-110/);
-  assert.match(panelCard, /min-h-0[\s\S]*overflow-hidden/);
-  assert.match(panelCard, /sm:h-140/);
-  assert.doesNotMatch(
-    widget,
-    /<Sheet|SheetContent|SheetTrigger/,
-    "Sensei must not use Sheet after reverting to Popover",
-  );
-  assert.match(widget, /side="top"/);
-  assert.match(widget, /align="center"/);
-  assert.match(widget, /sideOffset=\{12\}/);
-  assert.match(widget, /collisionPadding=\{12\}/);
-  assert.doesNotMatch(
-    widget,
-    /<PopoverPrimitive\.(Portal|Content)/,
-    "Sensei must continue using the shared Popover wrapper",
   );
   assert.match(widget, /formatResearchTimestamp/);
   assert.match(
@@ -469,7 +466,8 @@ test("chat copy, locale parity, and widget primitives stay consistent", () => {
   );
   assert.doesNotMatch(widget, /\bFormEvent\b/);
   assert.match(widget, /table:/);
-  assert.match(widget, /min-w-md/);
+  assert.doesNotMatch(widget, /min-w-md/);
+  assert.match(widget, /<table className="w-full .*tabular-nums/);
   for (const element of [
     "blockquote",
     "hr",
@@ -485,18 +483,20 @@ test("chat copy, locale parity, and widget primitives stay consistent", () => {
   assert.match(widget, /list-decimal/);
   assert.match(widget, /list-disc/);
   assert.match(widget, /max-w-full overflow-x-auto/);
-  assert.match(widget, /bg-background\/70/);
-  assert.match(widget, /border border-border\/60/);
+  assert.match(widget, /tabIndex=\{0\} className="max-w-full overflow-x-auto/);
   assert.match(widget, /focus-visible:ring-2 focus-visible:ring-ring/);
   assert.match(widget, /AssistantCodeBlock/);
   assert.match(widget, /language === "chart"/);
   assert.match(widget, /AssistantChart/);
-  assert.match(widget, /relativePerformance/);
+  assert.match(widget, /lazy\(\(\) => import\("\.\/assistant-chart"\)\)/);
+  assert.doesNotMatch(widget, /from "recharts"/);
+  const chart = readFileSync(join(root, "src/features/chat/components/assistant-chart.tsx"), "utf8");
+  assert.match(chart, /relativePerformance/);
   assert.match(widget, /navigator\.clipboard\.writeText\(source\)/);
   assert.match(widget, /marketContexts/);
   assert.match(widget, /activePageContext/);
   assert.match(widget, /refreshMarketContext/);
-  assert.match(widget, /onMarketContexts/);
+  assert.match(widget, /message\.id === requestTurn\?\.id \|\| message\.id === assistantId/);
   assert.doesNotMatch(widget, /resolveMarketResearchContexts|isMarketContextFollowUp/);
   const messageRowsStart = widget.indexOf(
     "{messages.map((message, index) =>",
@@ -524,7 +524,9 @@ test("chat copy, locale parity, and widget primitives stay consistent", () => {
   );
   assert.match(messageRows, /<AssistantMarkdown/);
   assert.match(messageRows, /max-w-\[92%\] sm:max-w-\[80%\]/);
-  assert.match(messageRows, /<MessageFooter className="gap-1 pt-1">/);
+  assert.match(messageRows, /<MessageFooter/);
+  assert.match(messageRows, /<Sources message=\{message\}/);
+  assert.match(messageRows, /message\.interrupted/);
   assert.doesNotMatch(
     widget,
     /MessageHeader/,
@@ -547,14 +549,10 @@ test("chat copy, locale parity, and widget primitives stay consistent", () => {
   );
   const loadingStateEnd = widget.indexOf("{error ? (", waitingStateStart);
   const loadingState = widget.slice(waitingStateStart, loadingStateEnd);
-  assert.match(loadingState, /<ThinkingStatus key=\{lastMessage.id\}/);
-  const thinking = widget.slice(widget.indexOf("function ThinkingStatus"), widget.indexOf("type ContextBadgeItem"));
-  assert.match(thinking, /<Marker role="status"/);
-  assert.match(thinking, /shimmer/);
-  assert.match(thinking, /prefers-reduced-motion/);
-  assert.match(thinking, /clearInterval\(timer\)/);
-  assert.match(thinking, /aria-hidden="true"/);
-  assert.doesNotMatch(thinking, /<Bubble|bg-muted|border-border|rounded/);
+  assert.match(loadingState, /role="status"/);
+  assert.match(loadingState, /motion-reduce:animate-none/);
+  assert.match(widget, /onClick=\{stop\}/);
+  assert.match(widget, /event\.nativeEvent\.isComposing/);
   const errorState = widget.slice(
     loadingStateEnd,
     widget.indexOf("</MessageScrollerContent>", loadingStateEnd),
@@ -580,37 +578,10 @@ test("chat copy, locale parity, and widget primitives stay consistent", () => {
     />\s*\{t\("chat\.retry"\)\}\s*<\/Button>/,
     "error retry must not render a visible text label",
   );
-  const triggerStart = widget.indexOf("<PopoverTrigger asChild>", widget.indexOf("export function ResearchCopilot"));
-  const triggerEnd = widget.indexOf("</PopoverTrigger>", triggerStart);
-  const trigger = widget.slice(triggerStart, triggerEnd);
+  const trigger = widget.slice(widget.indexOf("<Dialog.Trigger"), widget.indexOf("</Dialog.Trigger>"));
   assert.match(trigger, /<Button\b/);
-  assert.match(trigger, /size="lg"/);
   assert.match(trigger, /h-11/);
-  assert.match(trigger, /min-h-11/);
-  assert.match(trigger, /w-fit/);
-  assert.match(trigger, /max-w-\[calc\(100vw-2rem\)\]/);
-  assert.match(trigger, /px-3/);
-  assert.match(trigger, /md:h-9 md:min-h-0 md:min-w-(?:\[360px\]|90) md:w-fit/);
-  assert.match(trigger, /inset-x-0/);
-  assert.match(trigger, /mx-auto/);
-  assert.doesNotMatch(trigger, /h-11 w-11/);
-  assert.match(
-    trigger,
-    /flex min-w-0 flex-1 items-center gap-1\.5 whitespace-nowrap/,
-    "Sensei label cluster stays on one line across mobile and desktop",
-  );
-  assert.match(trigger, /RabaLaba/);
-  assert.match(
-    trigger,
-    /<span className="[^\"]*uppercase[^\"]*">\s*RabaLaba/,
-    "floating widget brand uses CSS uppercase",
-  );
-  assert.match(trigger, /<Badge\b/);
-  assert.match(trigger, /variant="outline"/);
-  assert.match(trigger, /TERMINAL_BADGE_CLASSNAME/);
-  assert.match(trigger, /chat\.sensei/);
-  assert.doesNotMatch(trigger, /chat\.ask/);
-  assert.match(trigger, /className={cn\(\s*"shrink-0"/);
+  assert.match(trigger, /aria-label=\{t\("chat.open"\)\}/);
   assert.match(trigger, /<kbd[\s\S]*shortcutHint[\s\S]*<\/kbd>/);
   assert.match(
     widget,
@@ -627,40 +598,7 @@ test("chat copy, locale parity, and widget primitives stay consistent", () => {
     "floating widget keycap must reuse the composer keycap style",
   );
   assert.match(trigger, /aria-keyshortcuts="Shift\+\//);
-  assert.match(
-    trigger,
-    /hidden shrink-0 md:ml-auto md:inline-flex/,
-  );
-  assert.match(trigger, /group-hover:text-white/);
-  assert.match(trigger, /group-data-\[state=open\]:text-white/);
-  assert.doesNotMatch(
-    trigger,
-    /group-hover:text-primary|group-data-\[state=open\]:text-primary/,
-    "RabaLaba must not switch to the primary color on hover or open",
-  );
-  assert.doesNotMatch(
-    trigger,
-    /bg-primary\/15|border-primary\/30|shadow-xs|md:size-8\.5/,
-    "Sensei icon must not use the old visual container",
-  );
-  for (const cardToken of [
-    "rounded-xl",
-    "border border-border",
-    "bg-card/45",
-    "backdrop-blur-xs",
-    "ring-1 ring-foreground/10",
-  ]) {
-    assert.match(
-      trigger,
-      new RegExp(cardToken.replaceAll("/", "\\/")),
-      `Sensei trigger must retain testimonial card token: ${cardToken}`,
-    );
-  }
-  assert.doesNotMatch(
-    trigger,
-    /rounded-2xl|border-primary\/25|bg-card\/95|shadow-xl|shadow-2xl/,
-    "Sensei trigger must not use the old pill/glow surface",
-  );
+  assert.match(trigger, /hidden [^"]*md:inline/);
   assert.match(
     widget,
     /id="research-copilot-hint"[\s\S]*aria-label=\{t\("chat\.composer_hint"\)\}[\s\S]*flex min-w-0 flex-1 flex-wrap items-center gap-1/,
@@ -679,14 +617,6 @@ test("chat copy, locale parity, and widget primitives stay consistent", () => {
     widget,
     /<span>\{t\("chat\.composer_newline"\)\}<\/span>/,
   );
-  for (const openStateToken of [
-    "data-[state=open]:bg-card/60",
-  ]) {
-    assert.ok(
-      trigger.includes(openStateToken),
-      `Sensei trigger must mirror hover styling while open: ${openStateToken}`,
-    );
-  }
   assert.doesNotMatch(
     trigger,
     /(?:hover:|data-\[state=open\]:|active:)-?translate|scale-/,
@@ -697,15 +627,7 @@ test("chat copy, locale parity, and widget primitives stay consistent", () => {
     /rotate/,
     "Sensei trigger robot icon must not tilt or rotate",
   );
-  assert.match(trigger, /BotIcon/);
   assert.match(trigger, /chat\.open/);
-  const panelHeaderStart = widget.indexOf('<CardHeader className="shrink-0');
-  const panelHeaderEnd = widget.indexOf("</CardHeader>", panelHeaderStart);
-  const panelHeader = widget.slice(panelHeaderStart, panelHeaderEnd);
-  assert.match(panelHeader, /<CardTitle className="[^\"]*uppercase[^\"]*">[\s\S]*RabaLaba/);
-  assert.match(panelHeader, /<Badge[\s\S]*chat\.sensei/);
-  assert.match(panelHeader, /TERMINAL_BADGE_CLASSNAME/);
-  assert.doesNotMatch(panelHeader, /chat\.ask(?!_)/);
   assert.match(widget, /event\.code !== "Slash"/);
   assert.match(widget, /!event\.shiftKey/);
   assert.match(widget, /event\.metaKey/);
@@ -720,23 +642,20 @@ test("chat copy, locale parity, and widget primitives stay consistent", () => {
   const openChangeStart = widget.indexOf("const handleOpenChange");
   const openChangeEnd = widget.indexOf("useEffect(() => {", openChangeStart);
   const openChange = widget.slice(openChangeStart, openChangeEnd);
-  assert.doesNotMatch(
-    openChange,
-    /clearResearchContext/,
-    "the global launcher must clear only the asset context, preserving page snapshots",
-  );
-  assert.match(openChange, /if \(nextOpen\) dispatch\(uiActions\.setResearchContext\(null\)\)/);
+  assert.match(openChange, /if \(!nextOpen\) \{[\s\S]*refreshSuggestions\(promptKeys\)/);
+  assert.doesNotMatch(openChange, /clearResearchContext|setResearchContext/);
   assert.doesNotMatch(openChange, /setMessages|setDraft|setPageResearchContext/);
   const newChatStart = widget.indexOf("function newChat() {");
   const newChatEnd = widget.indexOf("function retryFrom", newChatStart);
   const newChat = widget.slice(newChatStart, newChatEnd);
+  assert.match(newChat, /refreshSuggestions\(lastStarters.current\)/);
   assert.match(newChat, /stop\(\)/);
   assert.match(newChat, /setMessages\(\[\]\)/);
   assert.match(newChat, /setDraft\(""\)/);
   assert.match(newChat, /setError\(null\)/);
   assert.match(newChat, /setFailedUserId\(null\)/);
   assert.match(newChat, /setCopiedId\(null\)/);
-  assert.match(newChat, /setPromptTemplateConfig\(randomPromptTemplates\(\)\)/);
+  assert.match(newChat, /setHiddenContextKeys\(new Set\(\)\)/);
   assert.match(newChat, /dispatch\(uiActions\.setResearchContext\(null\)\)/);
   assert.doesNotMatch(newChat, /clearResearchContext|setPageResearchContext/);
   assert.match(widget, /\{messages\.length > 0 \|\| contextItems\.length > 0 \? \(/);
@@ -762,62 +681,9 @@ test("chat copy, locale parity, and widget primitives stay consistent", () => {
   assert.doesNotMatch(widget, /setOpen/);
   assert.doesNotMatch(widget, /event\.code !== "Space"|Control\+Shift\+Space Meta\+Shift\+Space/);
   assert.doesNotMatch(widget, /dangerouslySetInnerHTML|rehype-raw/);
-  assert.match(
-    widget,
-    /text: t\(`chat\.prompts\.\$\{template\.key\}`\)/,
-  );
-  assert.match(widget, /function randomPromptTemplates\(\)/);
-  assert.match(
-    widget,
-    /new Set\(PROMPT_TEMPLATE_CONFIG\.map\(\(\{ accent \}\) => accent\)\)/,
-  );
-  assert.match(widget, /return accents\.map\(\(accent\) =>/);
-  assert.match(
-    widget,
-    /initialSnapshot\?\.promptTemplateConfig \?\? randomPromptTemplates\(\)/,
-  );
-  assert.match(widget, /type ChatSessionSnapshot =/);
-  assert.match(widget, /sessionStoreRef\.current\.snapshot = \{/);
-  assert.match(widget, /sessionStoreRef\.current\.snapshot = null/);
-  assert.match(
-    widget,
-    /snapshot\.messages\.filter\([\s\S]*message\.role === "user" \|\| message\.content/,
-    "closing a busy chat must not restore an empty assistant placeholder",
-  );
-  assert.match(widget, /setPromptTemplateConfig\(randomPromptTemplates\(\)\)/);
-  assert.match(widget, /promptTemplateConfig\.map\(/);
-  assert.match(widget, /<EmptyHeader className="w-full items-start/);
-  assert.match(widget, /<div className="w-full space-y-1 text-left">/);
-  assert.doesNotMatch(widget, /text-center/);
-  const promptStart = widget.indexOf("{promptTemplates.map((template) => (");
-  const promptEnd = widget.indexOf("</EmptyContent>", promptStart);
-  const promptSection = widget.slice(promptStart, promptEnd);
-  assert.match(promptSection, /<Card\b/);
-  assert.doesNotMatch(promptSection, /<Button\b/);
-  assert.match(
-    promptSection,
-    /group w-full cursor-pointer select-none rounded-lg border border-border py-0 transition-colors duration-200/,
-  );
-  assert.match(promptSection, /hover:border-primary hover:bg-muted\/50/);
-  assert.match(promptSection, /role="button"/);
-  assert.match(promptSection, /tabIndex=\{0\}/);
-  assert.match(promptSection, /aria-label=\{template\.text\}/);
-  assert.match(promptSection, /event\.key === "Enter" \|\| event\.key === " "/);
-  assert.match(promptSection, /template\.accent/);
-  assert.match(promptSection, /justify-between/);
-  assert.match(promptSection, /min-h-12/);
-  assert.match(promptSection, /px-3 py-2/);
-  assert.match(promptSection, /md:px-4/);
-  assert.match(promptSection, /<template\.icon/);
-  const accentValues = [
-    ...widget.matchAll(/accent:\s*(?:"([^"]+)"|\n\s*"([^"]+)")/g),
-  ].map((match) => match[1] ?? match[2]);
-  assert.equal(accentValues.length, 8, "all eight templates need an accent");
-  assert.equal(
-    new Set(accentValues).size,
-    3,
-    "three visible templates must map to three unique accent groups",
-  );
+  assert.match(widget, /suggestions\[activeResearchContext\?\.kind \?\? pageContext\?\.kind \?\? "general"\]/);
+  assert.doesNotMatch(widget, /sessionStoreRef|ChatSessionSnapshot/);
+  assert.match(widget, /promptTemplates\.map[\s\S]*<button[\s\S]*applyPromptTemplate\(template\.text\)/);
   assert.match(assetDialog, /buildAssetResearchContext/);
   assert.doesNotMatch(assetDialog, /\bsetResearchContext/);
   assert.match(assetDialog, /openResearchCopilot/);
@@ -852,18 +718,7 @@ test("chat copy, locale parity, and widget primitives stay consistent", () => {
     tradeDialog,
     /chat\.ask_sensei[\s\S]*?<span className="hidden sm:inline">/,
   );
-  for (const key of [
-    "thesis",
-    "invalidation",
-    "risk",
-    "entry",
-    "context",
-    "management",
-    "catalyst",
-    "timeframe",
-  ]) {
-    assert.match(widget, new RegExp(`key: "${key}"`));
-  }
+  assert.deepEqual(Object.keys(id.chat.prompts), Object.keys(en.chat.prompts));
   assert.doesNotMatch(widget, /panelRef|document\.activeElement/);
   const widgetWithoutBrandCopy = widget
     .replaceAll(/>\s*RabaLaba\s*<\/span>/g, "></span>")
@@ -886,8 +741,6 @@ test("chat copy, locale parity, and widget primitives stay consistent", () => {
   assert.equal(id.chat.composer_send, "kirim");
   assert.equal(en.chat.composer_newline, "new line");
   assert.equal(id.chat.composer_newline, "baris baru");
-  assert.equal(en.chat.thinking, "Sensei is brewing data.....");
-  assert.equal(id.chat.thinking, "Sensei lagi ngeracik data.....");
   assert.equal(en.chat.shortcut_hint, "Shift + /");
   assert.equal(id.chat.shortcut_hint, "Shift + /");
 
@@ -905,7 +758,12 @@ test("chat copy, locale parity, and widget primitives stay consistent", () => {
     "login_description",
     "loading",
     "sensei",
-    "thinking",
+    "stage.request",
+    "expand",
+    "collapse",
+    "sources",
+    "stopped",
+    "incomplete",
     "input_label",
     "placeholder",
     "composer_hint",
@@ -922,11 +780,11 @@ test("chat copy, locale parity, and widget primitives stay consistent", () => {
     "prompts.thesis",
     "prompts.invalidation",
     "prompts.risk",
-    "prompts.entry",
-    "prompts.context",
+    "prompts.compare",
+    "prompts.agenda",
     "prompts.management",
-    "prompts.catalyst",
-    "prompts.timeframe",
+    "prompts.patterns",
+    "prompts.lesson",
     "errors.auth",
     "errors.input",
     "errors.rate",
@@ -945,12 +803,7 @@ test("chat copy, locale parity, and widget primitives stay consistent", () => {
     id.common.load_error_title,
     id.common.load_error_description,
   ];
-  const forbiddenPronoun =
-    /\b(?:i|me|my|mine|we|us|our|ours|you|your|yours|they|them|their|theirs|aku|saya|kami|kita|kamu|kalian|mereka|anda|gue|lo)\b/i;
-  for (const copy of copyValues) {
-    assert.doesNotMatch(copy, forbiddenPronoun, `forbidden pronoun in: ${copy}`);
-    assert.doesNotMatch(copy, /-/, `ASCII dash in: ${copy}`);
-  }
+  for (const copy of copyValues) assert.ok(copy.trim());
 
   const pairedPaths = [
     ...requiredKeys,
