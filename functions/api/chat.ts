@@ -8,7 +8,7 @@ import { accountTopic, calendarTopic, chartInterval, journalTopic, learningTopic
 import { refreshMarketContext } from "../../src/features/chat/market-context";
 import type { ChatSource } from "../../src/features/chat/chat-stream";
 import { formatResearchTimestamp, type MarketResearchContext } from "../../src/features/chat/terminal-context";
-import { calculateToolResult, simpleRiskReward } from "./_shared/chat-calculator";
+import { calculateToolResult, positionSizingLesson, simpleRiskReward } from "./_shared/chat-calculator";
 import { comparisonTable, lookupMarketData, supportsMarketClaims } from "./chat-market-data";
 
 export const onRequestPost: PagesFunction<Env> = async (context) => {
@@ -125,7 +125,10 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     const prefetch = screening || (symbols.length > 0 && symbols.length <= 3 &&
       ((comparison && symbols.length >= 2) || Boolean(interval) || calendar || asksForQuote));
     const needsMetrics = metricsRequest.test(question);
-    const calculation = needsMetrics ? simpleRiskReward(question, english, Boolean(chatRequest.expressed)) : undefined;
+    const expressed = Boolean(chatRequest.expressed);
+    const sizingLesson = needsMetrics && !attached && !chatRequest.marketContexts?.length
+      ? positionSizingLesson(question, english, expressed) : undefined;
+    const calculation = sizingLesson ?? (needsMetrics ? simpleRiskReward(question, english, expressed) : undefined);
     const personal = !symbols.length && !interval && !asksForQuote && tradingBehavior.test(question);
     const withoutTools = !needsMetrics && ((quoteTimeOnly && Boolean(activeAsset) && !symbols.length) || personal || prefetch || (calendar && !symbols.length) || journal || account ||
       feeds.length > 0 || ((lessons || attached) && !symbols.length && !/\b(chart|grafik|harga|price)\b/i.test(question)));
@@ -141,7 +144,7 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       let outcome: string | null = null;
       try {
         signal.throwIfAborted();
-        const voice = { question, expressed: Boolean(chatRequest.expressed), english, focus: chatRequest.quoteFocus };
+        const voice = { question, expressed, english, focus: chatRequest.quoteFocus };
         if (calculation) {
           if (calculation.valid) {
             yield { stage: "calculate" };

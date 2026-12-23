@@ -184,6 +184,7 @@ export function buildSystemPrompt(chatRequest: ChatRequest, evidence: Record<str
   if (/\b(?:risiko\w*|risk|position siz\w*|ukuran posisi)\b/i.test(question)) {
     notes.push("Untuk contoh ukuran posisi LONG maupun SHORT, pakai nominal risiko dibagi jarak absolut antara entry dan stop loss. Selalu gunakan jarak positif. Sebut hanya bila relevan.");
   }
+  if (/\b(?:ukuran posisi|position siz\w*)\b/i.test(question)) notes.push("For personal sizing ask for missing inputs, never reuse simulation figures as user inputs.");
   if (metricsRequest.test(question)) notes.push("With confirmed direction, entry, stop and target, call calculate_trading_metrics before answering. Use only validated results for per-unit distances before costs and RR. No trade endorsement.");
   return `${instructions.join("\n\n")}\n\n${sections
     .map(

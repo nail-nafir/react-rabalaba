@@ -73,6 +73,32 @@ export function calculateToolResult(args: unknown, messages: ChatMessage[]) {
   };
 }
 
+// Match a standalone lesson only. Personal numbers, tickers and follow-ups need the validated tool flow.
+export function positionSizingLesson(question: string, english: boolean, expressed: boolean) {
+  const topic = question.replace(/[?!.\s]+$/, "").replace(/\s+/g, " ").trim();
+  const id = /^(?:(?:(?:gimana|bagaimana) )?cara (?:meng|ng)?hitung|(?:apa )?rumus(?: (?:meng)?hitung)?) (?:ukuran posisi|position siz(?:e|ing))$/i;
+  const en = /^(?:how (?:do i|can i|to) calculate|what(?:'s| is) the formula for) position siz(?:e|ing)$/i;
+  if (!id.test(topic) && !en.test(topic)) return;
+
+  const entry = 100;
+  const stopLoss = 95;
+  const riskBudget = 1_000 * 0.01;
+  const { stopDistance, positionUnits } = calculateTradingMetrics({
+    entry, stopLoss, target: 115, riskBudget,
+  });
+  const division = `${riskBudget} ÷ ${stopDistance}`;
+  const text = english ? [
+    "**Position size = cash risk ÷ absolute distance from entry to stop loss.**",
+    `${expressed ? "Let's" : "Bismillah, let's"} try a **simulation** with 1,000 in capital. At 1% risk, the budget is ${riskBudget}.`,
+    `Entry at ${entry} and a stop at ${stopLoss} put ${stopDistance} at risk per unit. That gives you ${division} = **${positionUnits} units** before fees and slippage.`,
+  ] : [
+    "**Ukuran posisi = nominal risiko ÷ jarak antara entri dan stop loss.** Mau LONG atau SHORT, pakai selisih absolutnya.",
+    `${expressed ? "Kita" : "Bismillah, kita"} coba **simulasi** pakai modal 1.000. Kalau lo pilih risiko 1%, jatah risikonya ${riskBudget}.`,
+    `Entri di ${entry}, stop di ${stopLoss}. Jaraknya ${stopDistance} per unit. Jadi, ${division} = **${positionUnits} unit** sebelum biaya dan slippage.`,
+  ];
+  return { valid: true, text: text.join("\n\n") };
+}
+
 // Only self-contained, labelled inputs qualify. Extra requests (fees, sizing, etc.) stay with the tool flow.
 export function simpleRiskReward(question: string, english: boolean, expressed: boolean) {
   const ratio = /\b(?:(?:tolong|please)\s+)?(?:(?:hitung(?:in)?|calculate)\s+)?(?:r:?r|risk[ /-]reward)\b/i;

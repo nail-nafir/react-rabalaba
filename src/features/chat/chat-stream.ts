@@ -94,6 +94,10 @@ export async function* readChatEvents(
   }
 }
 
+function incompleteStream() {
+  return Object.assign(new Error("Chat stream ended early"), { code: "incomplete" });
+}
+
 export async function readChatStream(
   stream: ReadableStream<Uint8Array>,
   onText: (text: string) => void,
@@ -101,8 +105,12 @@ export async function readChatStream(
   signal?: AbortSignal,
   onUpdate?: (update: ChatUpdate) => void,
 ) {
+  let hasText = false;
   for await (const value of readChatEvents(stream, signal)) {
-    if (value === "[DONE]") return;
+    if (value === "[DONE]") {
+      if (hasText) return;
+      break;
+    }
     if (!isRecord(value)) continue;
     if (value.error) {
       const code = isRecord(value.error) ? value.error.code : "unavailable";
@@ -120,9 +128,10 @@ export async function readChatStream(
       onUpdate?.({ sources: value.sources as ChatSource[] });
     }
     const text = chatEventText(value);
+    if (text.trim()) hasText = true;
     if (text) onText(text);
   }
-  throw Object.assign(new Error("Chat stream ended early"), { code: "incomplete" });
+  throw incompleteStream();
 }
 
 function requestMessages(messages: ChatMessage[]) {
@@ -275,7 +284,7 @@ export async function streamChat(
     throw Object.assign(new Error(message), { status: response.status });
   }
 
-  if (!response.body) throw new Error("Chat response was empty");
+  if (!response.body) throw incompleteStream();
   // Keep reading SSE while animating. Source updates, errors and Stop must
   // never have to wait for a long paragraph to finish painting.
   const pending: string[] = [];
@@ -312,6 +321,10 @@ export async function streamChat(
         signal.addEventListener("abort", drained, { once: true });
       });
     }
+  } catch (error) {
+    // A network reset or a cut JSON frame can reject the reader instead of ending it.
+    if (!signal.aborted && (error instanceof TypeError || error instanceof SyntaxError)) throw incompleteStream();
+    throw error;
   } finally {
     clearTimeout(timer);
     if (drained) signal.removeEventListener("abort", drained);

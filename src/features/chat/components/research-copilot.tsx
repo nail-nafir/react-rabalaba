@@ -57,6 +57,7 @@ import {
   InputGroupText,
   InputGroupTextarea,
 } from "@/components/ui/input-group";
+import { Marker, MarkerContent } from "@/components/ui/marker";
 import {
   Message,
   MessageContent,
@@ -101,7 +102,7 @@ import { parseChartSpec } from "@/features/chat/chart-model";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { uiActions } from "@/store/slices/ui-slice";
 
-type ChatError = "auth" | "input" | ChatStreamErrorCode;
+type ChatError = "auth" | "input" | "empty" | ChatStreamErrorCode;
 
 const SENSEI_ACCENT = cn(
   badgeClass(BADGE.accent),
@@ -423,6 +424,57 @@ export const AssistantMarkdown = memo(function AssistantMarkdown({
   );
 });
 
+function ThinkingStatus({
+  textLength,
+  stage,
+}: {
+  textLength: number;
+  stage: ChatStage | "request" | "writing";
+}) {
+  const { t } = useTranslation();
+  const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
+  const [pausedAt, setPausedAt] = useState(0);
+  const [step, setStep] = useState(0);
+  const waiting = textLength === pausedAt;
+  const generic =
+    stage === "request" || stage === "answer" || stage === "writing";
+
+  // Follow the words actually on screen, even when a whole paragraph arrived at once.
+  useEffect(() => {
+    if (!textLength) return;
+    const timer = setTimeout(() => {
+      setStep(0);
+      setPausedAt(textLength);
+    }, 600);
+    return () => clearTimeout(timer);
+  }, [textLength]);
+
+  useEffect(() => {
+    if (!waiting || !generic || reducedMotion) return;
+    const timer = setInterval(() => setStep((value) => (value + 1) % 3), 3_000);
+    return () => clearInterval(timer);
+  }, [waiting, generic, reducedMotion]);
+
+  if (!waiting) return null;
+  const labels = [
+    stage === "writing" ? "stage.writing" : "thinking",
+    "thinking_1",
+    "thinking_2",
+  ];
+  const label = generic ? labels[reducedMotion ? 0 : step] : `stage.${stage}`;
+  return (
+    <MessageScrollerItem>
+      <Marker aria-hidden="true" className="min-h-10 text-xs">
+        <MarkerContent
+          className={cn("text-xs font-medium", !reducedMotion && "shimmer")}
+        >
+          {t(`chat.${label}`)}
+        </MarkerContent>
+      </Marker>
+    </MessageScrollerItem>
+  );
+}
+
 function errorKind(error: unknown): ChatError {
   if (typeof error === "object" && error !== null && "code" in error) {
     if (
@@ -737,7 +789,7 @@ function ChatSession({
         (text) => {
           if (abortRef.current !== controller || controller.signal.aborted)
             return;
-          receivedText = true;
+          if (text.trim()) receivedText = true;
           setMessages((current) =>
             current.map((message) =>
               message.id === assistantId
@@ -773,19 +825,21 @@ function ChatSession({
         },
         () => !reducedMotion.matches && !document.hidden,
       );
-      if (!receivedText) throw new Error("Empty chat response");
     } catch (requestError) {
       if (abortRef.current !== controller || controller.signal.aborted) return;
       setMessages((current) =>
         current
-          .filter((message) => message.id !== assistantId || message.content)
+          .filter(
+            (message) => message.id !== assistantId || message.content.trim(),
+          )
           .map((message) =>
             message.id === assistantId
               ? { ...message, interrupted: "incomplete" }
               : message,
           ),
       );
-      setError(errorKind(requestError));
+      const kind = errorKind(requestError);
+      setError(kind === "incomplete" && !receivedText ? "empty" : kind);
       setFailedUserId(failedId ?? null);
     } finally {
       if (abortRef.current === controller) {
@@ -995,6 +1049,9 @@ function ChatSession({
       ) : null}
 
       <div className="min-h-0 flex-1 overflow-hidden">
+        <span role="status" aria-atomic="true" className="sr-only">
+          {busy ? t(`chat.stage.${progressStage}`) : null}
+        </span>
         <MessageScrollerProvider
           autoScroll={!showSuggestions}
           defaultScrollPosition={showSuggestions ? "start" : "last-anchor"}
@@ -1093,7 +1150,8 @@ function ChatSession({
                               {message !== streamingMessage && (
                                 <Sources message={message} />
                               )}
-                              {message.interrupted && (
+                              {message.interrupted &&
+                              !(error === "incomplete" && index === messages.length - 1) && (
                                 <p className="text-xs font-medium text-muted-foreground">
                                   {t(`chat.${message.interrupted}`)}
                                 </p>
@@ -1169,6 +1227,14 @@ function ChatSession({
                   ) : null,
                 )}
 
+                {streamingMessage && (
+                  <ThinkingStatus
+                    key={streamingMessage.id}
+                    textLength={streamingMessage.content.trimEnd().length}
+                    stage={progressStage}
+                  />
+                )}
+
                 {error ? (
                   <MessageScrollerItem>
                     <Message>
@@ -1240,32 +1306,17 @@ function ChatSession({
                 align="block-end"
                 className="flex w-full items-center justify-between border-t border-border px-2.5 py-1 md:px-3 md:py-1.5"
               >
-                {busy ? (
-                  <InputGroupText
-                    id="research-copilot-hint"
-                    role="status"
-                    aria-atomic="true"
-                    className="min-w-0 gap-2 text-xs"
-                  >
-                    <Spinner
-                      className="size-3.5 shrink-0 motion-reduce:animate-none"
-                      aria-hidden="true"
-                    />
-                    {t(`chat.stage.${progressStage}`)}
-                  </InputGroupText>
-                ) : (
-                  <InputGroupText
-                    id="research-copilot-hint"
-                    aria-label={t("chat.composer_hint")}
-                    className="sr-only flex min-w-0 flex-1 flex-wrap items-center gap-1 text-[11px] text-foreground/65 sm:not-sr-only sm:flex dark:text-muted-foreground"
-                  >
-                    <kbd className={CHAT_KEYCAP_CLASSNAME}>Enter</kbd>
-                    <span>{t("chat.composer_send")}</span>
-                    <span aria-hidden="true">·</span>
-                    <kbd className={CHAT_KEYCAP_CLASSNAME}>Shift + Enter</kbd>
-                    <span>{t("chat.composer_newline")}</span>
-                  </InputGroupText>
-                )}
+                <InputGroupText
+                  id="research-copilot-hint"
+                  aria-label={t("chat.composer_hint")}
+                  className="sr-only flex min-w-0 flex-1 flex-wrap items-center gap-1 text-[11px] text-foreground/65 sm:not-sr-only sm:flex dark:text-muted-foreground"
+                >
+                  <kbd className={CHAT_KEYCAP_CLASSNAME}>Enter</kbd>
+                  <span>{t("chat.composer_send")}</span>
+                  <span aria-hidden="true">·</span>
+                  <kbd className={CHAT_KEYCAP_CLASSNAME}>Shift + Enter</kbd>
+                  <span>{t("chat.composer_newline")}</span>
+                </InputGroupText>
                 {busy ? (
                   <InputGroupButton
                     type="button"

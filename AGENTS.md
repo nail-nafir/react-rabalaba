@@ -55,13 +55,13 @@ Cache browser/rasio publik 5 menit, harga per simbol/rentang/interval 30 menit, 
 
 - [Vite](vite.config.ts) tanpa cache Edge. fetchDominance langsung dari CoinGecko.
 - Kalender WIB + MSCI statis. availableCalendarData menyembunyikan sumber > 6,5 jam.
-- [Sensei](functions/api/chat.ts) `POST /api/chat` 32 KiB (konteks 24), 20×2000 karakter, total 16000.
+- [Sensei](functions/api/chat.ts) POST /api/chat 32 KiB (konteks 24), 20×2000, total 16000 karakter.
 - Supabase REST redirect manual, tolak 3xx. Gemma 4 → claim_sensei_call (5/menit, 20/hari UTC/akun).
 - 3040 sibuk, 4006 jeda sampai 07 WIB. SSE tanpa `[DONE]` → incomplete.
-- Harga, %, agenda, RR sederhana tanpa AI. Hindari 3 gaya harga terakhir. Ungkapan Islami/obrolan.
-- Harga + cerita → fakta + komentar valid (96 token). Status hingga kata terakhir.
-- Panel 12 px di atas tombol, acak 3 kartu/aset saat buka/chat baru. Badge ungu `BADGE.accent`.
-- Uji jeda, batal, fokus, draf, ganti akun, animasi, fullscreen tanpa AI.
+- Harga, %, agenda, RR sederhana, rumus ukuran posisi tanpa AI. Hindari 3 gaya harga terakhir. Ungkapan Islami/obrolan.
+- Harga + cerita → fakta + komentar valid (96 token).
+- Panel 12px di atas tombol, 3 kartu acak/aset saat buka/chat baru. `BADGE.accent`.
+- Uji shimmer awal/jeda 600ms, batal, fokus, draf, ganti akun, animasi, fullscreen tanpa AI.
 
 ## Dari harga ke sinyal
 
@@ -236,7 +236,7 @@ Cek [migrasi](supabase/migrations/) berurutan, RLS, RPC dan trigger terbaru. Pub
 - Harga lama → cek quoteTime, dataUpdatedAt, header `X-Rabalaba-{Cache,Checked-At,Upstream-Status,Stale-Reason}`, 429, 5xx dan jaringan.
 - Jurnal macet → cek `cron.job_run_details`, HTTP, skipped, usia keputusan dan emitError. Penulisan bisa parsial. Cocokkan progressed, closed dan emitted dengan DB sebelum mengulang.
 - Notifikasi → bandingkan alerts_total dan alerted. Pisahkan DISCORD_WEBHOOK_URL uji dan produksi. Rahasiakan nilainya.
-- Chat `node --test tests/chat*.test.mjs`. Tiap edit kode → `npm test`, `npm run lint` dan `npm run build`.
+- Sensei `node --test tests/chat*.test.mjs`. Tiap edit → `npm test`, `npm run lint`, `npm run build`.
 - Uji LONG/SHORT, stop+TP satu lilin, gap, baca ulang, data usang, posisi lama, tamu, batas trial, premium, blokir dan admin.
 - Browser dan Edge berbagi `src/core/`. Jaga [edge-engine.ts](src/core/edge-engine.ts) bebas React, DOM dan jaringan. Setelah perubahan jalankan `npm run build:edge`. Jangan edit/commit tiga `_engine.mjs` hasilnya.
 - [ENGINE_REVISION](scripts/engine-source.mjs) mencakup nama dan isi semua .ts di `src/core`, `src/constants` dan `src/types` termasuk komentar. Adapter `src/services/` di luar hash.

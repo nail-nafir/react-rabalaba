@@ -4126,7 +4126,8 @@
       "input": "Chat kepanjangan. Bikin sesi baru yuk.",
       "rate": "Batas pemakaian AI tercapai. Lo masih bisa cek harga, perubahan persen, dan kalender ekonomi.",
       "unavailable": "Sensei belum berhasil menyiapkan jawaban. Coba lagi ya.",
-      "incomplete": "Jawaban terputus sebelum selesai. Coba lagi ya."
+      "empty": "Jawaban terputus sebelum sempat muncul. Coba lagi ya.",
+      "incomplete": "Baru sebagian jawaban yang masuk. Coba lagi ya."
     },
     "messages_label": "Pesan chat",
     "expand": "Perluas",
@@ -4147,6 +4148,9 @@
       "blocked": "Diblokir",
       "unavailable": "Belum tersedia"
     },
+    "thinking": "Sensei lagi ngeracik data…",
+    "thinking_1": "Lagi ngitung biar kelihatan pinter…",
+    "thinking_2": "Ngopi dulu biar nggak halu…",
     "stage": {
       "request": "Membaca pertanyaan…",
       "market": "Memeriksa harga dan sinyal…",
@@ -4156,7 +4160,7 @@
       "account": "Memeriksa akses dan data akun…",
       "calculate": "Menghitung risiko…",
       "answer": "Menyiapkan jawaban…",
-      "writing": "Sensei masih menulis…"
+      "writing": "Sensei lagi nyusun lanjutannya…"
     },
     "stopped": "Jawaban dihentikan",
     "incomplete": "Jawaban belum lengkap"

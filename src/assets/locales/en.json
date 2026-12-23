@@ -4126,7 +4126,8 @@
       "input": "Chat got too long. Start a fresh room.",
       "rate": "AI usage limit reached. You can still check prices, percentage changes and the economic calendar.",
       "unavailable": "Sensei couldn't finish this answer. Please try again.",
-      "incomplete": "The answer stopped before it finished. Try again."
+      "empty": "The reply stopped before any text came through. Try again.",
+      "incomplete": "Only part of the reply came through. Try again."
     },
     "messages_label": "Chat messages",
     "expand": "Expand",
@@ -4147,6 +4148,9 @@
       "blocked": "Blocked",
       "unavailable": "Unavailable"
     },
+    "thinking": "Sensei is brewing up an answer…",
+    "thinking_1": "Crunching numbers to look smart…",
+    "thinking_2": "Sipping coffee to stay sharp…",
     "stage": {
       "request": "Reading your question…",
       "market": "Checking prices and signals…",
@@ -4156,7 +4160,7 @@
       "account": "Checking account data and access…",
       "calculate": "Calculating risk…",
       "answer": "Preparing an answer…",
-      "writing": "Sensei is typing…"
+      "writing": "Sensei is working on the next part…"
     },
     "stopped": "Response stopped",
     "incomplete": "Partial response"

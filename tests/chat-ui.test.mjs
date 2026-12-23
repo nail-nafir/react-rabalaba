@@ -81,9 +81,15 @@ function stringValues(value) {
   return Object.values(value).flatMap(stringValues);
 }
 
-test("Sensei announces real retrieval steps and source types in both languages", () => {
-  assert.doesNotMatch(widget, /setInterval|ThinkingStatus/);
+test("Sensei announces real retrieval steps separately from the decorative shimmer", () => {
   assert.match(widget, /role="status"[\s\S]*chat\.stage\.\$\{progressStage\}/);
+  const thinking = widget.slice(widget.indexOf("function ThinkingStatus"), widget.indexOf("function errorKind"));
+  assert.match(thinking, /textLength === pausedAt/);
+  assert.match(thinking, /clearTimeout\(timer\)/);
+  assert.match(thinking, /clearInterval\(timer\)/);
+  assert.match(thinking, /<Marker aria-hidden="true"/);
+  assert.match(thinking, /!reducedMotion && "shimmer"/);
+  assert.match(thinking, /if \(!waiting \|\| !generic \|\| reducedMotion\) return/);
   for (const locale of [en.chat, id.chat]) {
     for (const step of ["request", "market", "calendar", "journal", "learn", "account", "calculate", "answer", "writing"])
       assert.ok(locale.stage[step], step);
@@ -552,10 +558,11 @@ test("chat copy, locale parity, and widget primitives stay consistent", () => {
     /className=\{cn\(\s*"size-11 sm:size-8",\s*CHAT_GHOST_CONTROL_CLASSNAME,\s*\)\}[\s\S]*aria-label=\{t\("chat\.retry"\)\}/,
     "assistant retry uses the same visual and touch target as response copy",
   );
-  const loadingState = widget.slice(widget.indexOf("<InputGroupAddon"), widget.indexOf("onClick={stop}"));
-  assert.match(loadingState, /\{busy \? \(\s*<InputGroupText[\s\S]*role="status"/);
-  assert.match(loadingState, /aria-atomic="true"/);
-  assert.match(loadingState, /motion-reduce:animate-none/);
+  assert.match(messageRows, /streamingMessage && \(\s*<ThinkingStatus\s+key=\{streamingMessage.id\}/);
+  assert.match(messageRows, /textLength=\{streamingMessage.content.trimEnd\(\).length\}/);
+  const composer = widget.slice(widget.indexOf("<InputGroupAddon"), widget.indexOf("onClick={stop}"));
+  assert.doesNotMatch(composer, /<Spinner|role="status"|chat\.stage/);
+  assert.match(composer, /<InputGroupText[\s\S]*Shift \+ Enter[\s\S]*\{busy \? \(/);
   assert.match(widget, /role="log"\s+aria-busy=\{busy\}/);
   assert.match(messageRows, /message !== streamingMessage && \(\s*<Sources/);
   assert.match(widget, /onClick=\{stop\}/);
@@ -770,6 +777,9 @@ test("chat copy, locale parity, and widget primitives stay consistent", () => {
     "loading",
     "sensei",
     "stage.request",
+    "thinking",
+    "thinking_1",
+    "thinking_2",
     "expand",
     "collapse",
     "sources",
@@ -800,6 +810,8 @@ test("chat copy, locale parity, and widget primitives stay consistent", () => {
     "errors.input",
     "errors.rate",
     "errors.unavailable",
+    "errors.empty",
+    "errors.incomplete",
   ];
   for (const key of requiredKeys) {
     assert.equal(typeof getPath(en.chat, key), "string", `EN missing chat.${key}`);
