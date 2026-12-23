@@ -4155,7 +4155,8 @@
       "learn": "Searching Learn…",
       "account": "Checking account data and access…",
       "calculate": "Calculating risk…",
-      "answer": "Preparing an answer…"
+      "answer": "Preparing an answer…",
+      "writing": "Sensei is typing…"
     },
     "stopped": "Response stopped",
     "incomplete": "Partial response"

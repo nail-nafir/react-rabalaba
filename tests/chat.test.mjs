@@ -1158,6 +1158,71 @@ test("SSE handles byte-split UTF-8 and rejects premature EOF while releasing rea
   assert.equal(truncated.locked, false);
 });
 
+test("one SSE burst reveals words progressively, preserves rich Markdown and finishes after playback", async (t) => {
+  const { streamChat } = await loadModule("/src/features/chat/chat-stream.ts");
+  const table = "| Aset | Harga |\n| --- | ---: |\n| AAPL | 344,26 |";
+  const chart = '```chart\n{"type": "line"}\n```';
+  const reply = "Harga AAPL 📈\n\n" + table + "\n\n- `Risk reward`: `1.70`\n\n" + chart + "\n\n**Cek lagi** di [data aset](/market).";
+  const updates = [];
+  const chunks = [];
+  globalThis.fetch = async () => new Response(stream(
+    'data: ' + JSON.stringify({ response: reply }) + '\n\ndata: {"stage":"answer"}\n\ndata: [DONE]\n\n',
+  ));
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let finished = false;
+  const result = streamChat([], "test-token", part => chunks.push(part), new AbortController().signal,
+    undefined, update => updates.push(update)).then(() => { finished = true; });
+  await new Promise(setImmediate);
+  assert.deepEqual(chunks, ["Harga"]);
+  assert.deepEqual(updates, [{ stage: "answer" }], "reading SSE must not wait for the animation");
+  assert.equal(finished, false);
+  for (let i = 0; i < 65; i++) t.mock.timers.tick(40);
+  await result;
+  assert.equal(chunks.join(""), reply);
+  for (const block of [table, chart, "`Risk reward`", "`1.70`", "**Cek lagi**", "[data aset](/market)"]) {
+    assert.ok(chunks.some(part => part.includes(block)), block);
+  }
+});
+
+test("reduced motion keeps native delivery and a pause between paragraphs is not the end", async () => {
+  const { streamChat } = await loadModule("/src/features/chat/chat-stream.ts");
+  const encoder = new TextEncoder();
+  let channel;
+  globalThis.fetch = async () => new Response(new ReadableStream({ start(controller) { channel = controller; } }));
+  const chunks = [];
+  let finished = false;
+  const result = streamChat([], "test-token", part => chunks.push(part), new AbortController().signal,
+    undefined, undefined, () => false).then(() => { finished = true; });
+  channel.enqueue(encoder.encode('data: {"response":"Bagian pertama. "}\n\n'));
+  await new Promise(setImmediate);
+  assert.deepEqual(chunks, ["Bagian pertama. "]);
+  assert.equal(finished, false);
+  channel.enqueue(encoder.encode('data: {"response":"Bagian kedua."}\n\ndata: [DONE]\n\n'));
+  await result;
+  assert.deepEqual(chunks, ["Bagian pertama. ", "Bagian kedua."]);
+});
+
+test("Stop after DONE discards pending words, while premature EOF preserves all verified text", async (t) => {
+  const { streamChat } = await loadModule("/src/features/chat/chat-stream.ts");
+  const data = 'data: {"response":"Satu dua tiga"}\n\n';
+  const controller = new AbortController();
+  const chunks = [];
+  globalThis.fetch = async () => new Response(stream(data + "data: [DONE]\n\n"));
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const result = streamChat([], "test-token", part => chunks.push(part), controller.signal);
+  await new Promise(setImmediate);
+  controller.abort();
+  await result;
+  t.mock.timers.tick(1000);
+  assert.deepEqual(chunks, ["Satu"]);
+
+  globalThis.fetch = async () => new Response(stream(data));
+  let partial = "";
+  await assert.rejects(streamChat([], "test-token", part => { partial += part; }, new AbortController().signal), { code: "incomplete" });
+  t.mock.timers.tick(1000);
+  assert.equal(partial, "Satu dua tiga");
+});
+
 test("chat sends all selected contexts independently of their badge visibility", async () => {
   const { streamChat } = await loadModule("/src/features/chat/chat-stream.ts");
   let payload;

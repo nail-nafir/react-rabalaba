@@ -218,6 +218,30 @@ export function chatPayload(messages: ChatMessage[]) {
   return payload;
 }
 
+// The server checks whole sentences and Markdown blocks. Reveal their prose
+// progressively, keeping tables, code (including charts), badges and links intact.
+function revealSteps(text: string): string[] {
+  const markup = /(```[\s\S]*?```|^[ \t]*\|.*(?:\r?\n[ \t]*\|.*)*|`[^`\n]*`|\*\*[^*\n]+\*\*|\[[^\]\n]*\]\([^)\n]*\))/gm;
+  const steps: string[] = [];
+  let prefix = "";
+  for (const [index, part] of text.split(markup).entries()) {
+    const words = index % 2 ? [part] : part.match(/\s+|\S+/g) ?? [];
+    for (const word of words) {
+      if (!word.trim() || /^(?:[-*+>]|#{1,6}|\d+\.)$/.test(word)) {
+        prefix += word;
+      } else {
+        steps.push(prefix + word);
+        prefix = "";
+      }
+    }
+  }
+  if (prefix) {
+    if (steps.length) steps[steps.length - 1] += prefix;
+    else steps.push(prefix);
+  }
+  return steps;
+}
+
 export async function streamChat(
   messages: ChatMessage[],
   accessToken: string,
@@ -225,6 +249,7 @@ export async function streamChat(
   signal: AbortSignal,
   onMarketContexts?: (contexts: MarketResearchContext[]) => void,
   onUpdate?: (update: ChatUpdate) => void,
+  shouldAnimate = () => true,
 ) {
   const response = await fetch("/api/chat", {
     method: "POST",
@@ -251,5 +276,46 @@ export async function streamChat(
   }
 
   if (!response.body) throw new Error("Chat response was empty");
-  await readChatStream(response.body, onText, onMarketContexts, signal, onUpdate);
+  // Keep reading SSE while animating. Source updates, errors and Stop must
+  // never have to wait for a long paragraph to finish painting.
+  const pending: string[] = [];
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let drained: (() => void) | undefined;
+  let batch = 1;
+
+  function reveal() {
+    timer = undefined;
+    if (signal.aborted || !pending.length) return;
+    const count = shouldAnimate() ? batch : pending.length;
+    onText(pending.splice(0, count).join(""));
+    if (drained && !pending.length) drained();
+    else timer = setTimeout(reveal, 40);
+  }
+
+  function enqueue(text: string) {
+    if (signal.aborted) return;
+    if (!pending.length && !shouldAnimate()) {
+      onText(text);
+      return;
+    }
+    for (const step of revealSteps(text)) pending.push(step);
+    // Limit extra playback time to about 2.4 seconds even for a large burst.
+    batch = Math.ceil(pending.length / 60);
+    if (timer === undefined) reveal();
+  }
+
+  try {
+    await readChatStream(response.body, enqueue, onMarketContexts, signal, onUpdate);
+    if (pending.length && !signal.aborted) {
+      await new Promise<void>((resolve) => {
+        drained = () => resolve();
+        signal.addEventListener("abort", drained, { once: true });
+      });
+    }
+  } finally {
+    clearTimeout(timer);
+    if (drained) signal.removeEventListener("abort", drained);
+    // An interrupted stream can still contain verified text. Stop discards it.
+    if (!signal.aborted && pending.length) onText(pending.join(""));
+  }
 }

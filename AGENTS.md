@@ -55,13 +55,13 @@ Cache browser/rasio publik 5 menit, harga per simbol/rentang/interval 30 menit, 
 
 - [Vite](vite.config.ts) tanpa cache Edge. fetchDominance langsung dari CoinGecko.
 - Kalender WIB + MSCI statis. availableCalendarData menyembunyikan sumber > 6,5 jam.
-- [Sensei](functions/api/chat.ts) `POST /api/chat` 32 KiB (konteks 24), 20 × 2.000 karakter, total 16.000.
-- Supabase REST pakai redirect manual, tolak 3xx. Gemma 4 → claim_sensei_call (5/menit, 20/hari UTC/akun).
+- [Sensei](functions/api/chat.ts) `POST /api/chat` 32 KiB (konteks 24), 20×2000 karakter, total 16000.
+- Supabase REST redirect manual, tolak 3xx. Gemma 4 → claim_sensei_call (5/menit, 20/hari UTC/akun).
 - 3040 sibuk, 4006 jeda sampai 07 WIB. SSE tanpa `[DONE]` → incomplete.
-- Harga, persen, agenda, RR sederhana tanpa AI. Hindari tiga gaya harga terakhir. Ungkapan Islami/obrolan.
-- Harga + cerita → fakta + komentar jika valid (96 token).
-- Uji lokal tanpa AI untuk batal, fokus, draf, ganti akun (bersih), animasi, fullscreen.
-- Panel 12 px di atas tombol. Tiga kartu per aset diacak saat buka/chat baru, stabil saat mengetik.
+- Harga, %, agenda, RR sederhana tanpa AI. Hindari 3 gaya harga terakhir. Ungkapan Islami/obrolan.
+- Harga + cerita → fakta + komentar valid (96 token). Status hingga kata terakhir.
+- Panel 12 px di atas tombol, acak 3 kartu/aset saat buka/chat baru. Badge ungu `BADGE.accent`.
+- Uji jeda, batal, fokus, draf, ganti akun, animasi, fullscreen tanpa AI.
 
 ## Dari harga ke sinyal
 

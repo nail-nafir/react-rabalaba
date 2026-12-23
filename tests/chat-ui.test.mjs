@@ -83,9 +83,9 @@ function stringValues(value) {
 
 test("Sensei announces real retrieval steps and source types in both languages", () => {
   assert.doesNotMatch(widget, /setInterval|ThinkingStatus/);
-  assert.match(widget, /role="status"[\s\S]*chat\.stage\.\$\{stage\}/);
+  assert.match(widget, /role="status"[\s\S]*chat\.stage\.\$\{progressStage\}/);
   for (const locale of [en.chat, id.chat]) {
-    for (const step of ["request", "market", "calendar", "journal", "learn", "account", "calculate", "answer"])
+    for (const step of ["request", "market", "calendar", "journal", "learn", "account", "calculate", "answer", "writing"])
       assert.ok(locale.stage[step], step);
     for (const source of ["market", "calendar", "journal", "learn", "account", "calculator"])
       assert.ok(locale.source[source], source);
@@ -264,14 +264,15 @@ test("chat copy, locale parity, and widget primitives stay consistent", () => {
   );
   assert.match(
     widget,
-    /const TERMINAL_BADGE_CLASSNAME = cn\(\s*"rounded-md text-\[10px\] font-bold uppercase tracking-wider",\s*BADGE\.accent\.bg,\s*BADGE\.accent\.text,\s*BADGE\.accent\.border,/,
+    /const TERMINAL_BADGE_CLASSNAME = cn\(\s*"rounded-md text-\[10px\] font-bold uppercase tracking-wider",\s*SENSEI_ACCENT,/,
   );
   const contextChip = widget.slice(
     widget.indexOf("function ContextChip"),
     widget.indexOf("function ContextBadges"),
   );
-  assert.match(widget, /CONTEXT_BADGE_CLASSNAME = cn\(\s*TERMINAL_BADGE_CLASSNAME,\s*"dark:text-purple-300",?\s*\)/);
-  assert.match(contextChip, /CONTEXT_BADGE_CLASSNAME/);
+  assert.match(widget, /SENSEI_ACCENT = cn\(\s*badgeClass\(BADGE\.accent\),\s*"contrast-more:text-foreground",?\s*\)/);
+  assert.match(widget, /badge\.tone === "positive"[\s\S]*?: SENSEI_ACCENT;/);
+  assert.match(contextChip, /TERMINAL_BADGE_CLASSNAME/);
   assert.match(contextChip, /min-h-5[\s\S]*pr-11 sm:pr-5/);
   assert.match(contextChip, /size-11[\s\S]*sm:size-5/);
   assert.match(contextChip, /wrap-anywhere/);
@@ -281,7 +282,7 @@ test("chat copy, locale parity, and widget primitives stay consistent", () => {
   );
   assert.match(
     contextBadges,
-    /CONTEXT_BADGE_CLASSNAME[\s\S]*<PopoverTrigger asChild>[\s\S]*CONTEXT_BADGE_CLASSNAME/,
+    /TERMINAL_BADGE_CLASSNAME[\s\S]*<PopoverTrigger asChild>[\s\S]*TERMINAL_BADGE_CLASSNAME/,
     "overflow trigger uses the same compact purple badge style as Sensei",
   );
   assert.match(
@@ -508,11 +509,8 @@ test("chat copy, locale parity, and widget primitives stay consistent", () => {
   const messageRowsStart = widget.indexOf(
     "{messages.map((message, index) =>",
   );
-  const waitingStateStart = widget.indexOf(
-    "{waitingForFirstToken ? (",
-    messageRowsStart,
-  );
-  const messageRows = widget.slice(messageRowsStart, waitingStateStart);
+  const errorStart = widget.indexOf("{error ? (", messageRowsStart);
+  const messageRows = widget.slice(messageRowsStart, errorStart);
   assert.match(
     messageRows,
     /align=\{message\.role === "user" \? "end" : "start"\}/,
@@ -554,15 +552,17 @@ test("chat copy, locale parity, and widget primitives stay consistent", () => {
     /className=\{cn\(\s*"size-11 sm:size-8",\s*CHAT_GHOST_CONTROL_CLASSNAME,\s*\)\}[\s\S]*aria-label=\{t\("chat\.retry"\)\}/,
     "assistant retry uses the same visual and touch target as response copy",
   );
-  const loadingStateEnd = widget.indexOf("{error ? (", waitingStateStart);
-  const loadingState = widget.slice(waitingStateStart, loadingStateEnd);
-  assert.match(loadingState, /role="status"/);
+  const loadingState = widget.slice(widget.indexOf("<InputGroupAddon"), widget.indexOf("onClick={stop}"));
+  assert.match(loadingState, /\{busy \? \(\s*<InputGroupText[\s\S]*role="status"/);
+  assert.match(loadingState, /aria-atomic="true"/);
   assert.match(loadingState, /motion-reduce:animate-none/);
+  assert.match(widget, /role="log"\s+aria-busy=\{busy\}/);
+  assert.match(messageRows, /message !== streamingMessage && \(\s*<Sources/);
   assert.match(widget, /onClick=\{stop\}/);
   assert.match(widget, /event\.nativeEvent\.isComposing/);
   const errorState = widget.slice(
-    loadingStateEnd,
-    widget.indexOf("</MessageScrollerContent>", loadingStateEnd),
+    errorStart,
+    widget.indexOf("</MessageScrollerContent>", errorStart),
   );
   assert.doesNotMatch(errorState, /MessageAvatar|BotIcon/);
   assert.doesNotMatch(errorState, /rounded-2xl/);

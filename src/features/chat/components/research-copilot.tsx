@@ -1,6 +1,7 @@
 import {
   Children,
   lazy,
+  memo,
   Suspense,
   useCallback,
   useEffect,
@@ -79,7 +80,7 @@ import {
 import { useAuth } from "@/features/auth/hooks/use-auth";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { buildLoginRedirect } from "@/lib/auth-redirect";
-import { BADGE } from "@/constants/taxonomy/palette";
+import { BADGE, badgeClass } from "@/constants/taxonomy/palette";
 import {
   streamChat,
   type ChatMessage,
@@ -102,17 +103,14 @@ import { uiActions } from "@/store/slices/ui-slice";
 
 type ChatError = "auth" | "input" | ChatStreamErrorCode;
 
-const TERMINAL_BADGE_CLASSNAME = cn(
-  "rounded-md text-[10px] font-bold uppercase tracking-wider",
-  BADGE.accent.bg,
-  BADGE.accent.text,
-  BADGE.accent.border,
+const SENSEI_ACCENT = cn(
+  badgeClass(BADGE.accent),
   "contrast-more:text-foreground",
 );
 
-const CONTEXT_BADGE_CLASSNAME = cn(
-  TERMINAL_BADGE_CLASSNAME,
-  "dark:text-purple-300",
+const TERMINAL_BADGE_CLASSNAME = cn(
+  "rounded-md text-[10px] font-bold uppercase tracking-wider",
+  SENSEI_ACCENT,
 );
 
 const SUGGESTION_STYLES = [
@@ -335,7 +333,7 @@ function createChatMarkdownComponents(
               ? "border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300"
               : badge.tone === "positive"
                 ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300"
-                : "border-primary/30 bg-primary/10 text-primary dark:text-purple-300";
+                : SENSEI_ACCENT;
         return (
           <Badge
             variant="outline"
@@ -397,7 +395,7 @@ function createChatMarkdownComponents(
   return flatComponents;
 }
 
-export function AssistantMarkdown({
+export const AssistantMarkdown = memo(function AssistantMarkdown({
   content,
   terminalContext,
   marketContexts,
@@ -423,7 +421,7 @@ export function AssistantMarkdown({
       {content}
     </ReactMarkdown>
   );
-}
+});
 
 function errorKind(error: unknown): ChatError {
   if (typeof error === "object" && error !== null && "code" in error) {
@@ -495,7 +493,7 @@ function ContextChip({
       <Badge
         variant="outline"
         className={cn(
-          CONTEXT_BADGE_CLASSNAME,
+          TERMINAL_BADGE_CLASSNAME,
           "relative h-auto min-h-5 w-fit min-w-0 max-w-full justify-start overflow-visible pr-11 sm:pr-5",
           primary ? "whitespace-normal" : "whitespace-nowrap",
         )}
@@ -584,7 +582,7 @@ function ContextBadges({
             <Badge
               variant="outline"
               className={cn(
-                CONTEXT_BADGE_CLASSNAME,
+                TERMINAL_BADGE_CLASSNAME,
                 "pointer-events-none tabular-nums",
               )}
             >
@@ -614,7 +612,7 @@ function ContextBadges({
               <Badge
                 variant="outline"
                 className={cn(
-                  CONTEXT_BADGE_CLASSNAME,
+                  TERMINAL_BADGE_CLASSNAME,
                   "pointer-events-none tabular-nums",
                 )}
               >
@@ -693,6 +691,7 @@ function ChatSession({
 
   async function requestAssistant(history: ChatMessage[]) {
     const controller = new AbortController();
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
     const assistantId = crypto.randomUUID();
     const userTurn = history.findLast((message) => message.role === "user");
     const failedId = userTurn?.id;
@@ -772,6 +771,7 @@ function ChatSession({
               ),
             );
         },
+        () => !reducedMotion.matches && !document.hidden,
       );
       if (!receivedText) throw new Error("Empty chat response");
     } catch (requestError) {
@@ -907,11 +907,11 @@ function ChatSession({
   }));
 
   const showSuggestions = !messages.length && !error;
-  const lastMessage = messages.at(-1);
-  const waitingForFirstToken =
-    busy &&
-    lastMessage?.role === "assistant" &&
-    (!lastMessage.content || stage !== "answer");
+  const streamingMessage = busy ? messages.at(-1) : undefined;
+  const progressStage =
+    streamingMessage?.content && (stage === "answer" || stage === "request")
+      ? "writing"
+      : stage;
   const failedIndex = failedUserId
     ? messages.findIndex((message) => message.id === failedUserId)
     : -1;
@@ -1000,7 +1000,7 @@ function ChatSession({
           defaultScrollPosition={showSuggestions ? "start" : "last-anchor"}
           scrollPreviousItemPeek={0}
         >
-          <MessageScroller aria-busy={busy}>
+          <MessageScroller>
             <MessageScrollerViewport aria-label={t("chat.messages_label")}>
               <MessageScrollerContent
                 className={cn(
@@ -1011,6 +1011,7 @@ function ChatSession({
                     "md:[@media(min-height:40rem)]:pt-9",
                 )}
                 role="log"
+                aria-busy={busy}
                 aria-live="polite"
                 aria-relevant="additions text"
               >
@@ -1083,15 +1084,15 @@ function ChatSession({
                             <div className="w-full min-w-0 space-y-3 wrap-anywhere text-sm leading-relaxed sm:text-[15px]">
                               <AssistantMarkdown
                                 content={message.content}
-                                streaming={
-                                  busy && index === messages.length - 1
-                                }
+                                streaming={message === streamingMessage}
                                 terminalContext={
                                   message.terminalContext ?? null
                                 }
                                 marketContexts={message.marketContexts ?? []}
                               />
-                              <Sources message={message} />
+                              {message !== streamingMessage && (
+                                <Sources message={message} />
+                              )}
                               {message.interrupted && (
                                 <p className="text-xs font-medium text-muted-foreground">
                                   {t(`chat.${message.interrupted}`)}
@@ -1111,7 +1112,8 @@ function ChatSession({
                               </BubbleContent>
                             </Bubble>
                           )}
-                          {message.role === "assistant" ? (
+                          {message.role === "assistant" &&
+                          message !== streamingMessage ? (
                             <MessageFooter className="gap-1 px-0 pt-1">
                               <Button
                                 type="button"
@@ -1140,9 +1142,7 @@ function ChatSession({
                                   />
                                 )}
                               </Button>
-                              {index === messages.length - 1 &&
-                              !busy &&
-                              !error ? (
+                              {index === messages.length - 1 && !error ? (
                                 <Button
                                   type="button"
                                   variant="ghost"
@@ -1168,25 +1168,6 @@ function ChatSession({
                     </MessageScrollerItem>
                   ) : null,
                 )}
-
-                {waitingForFirstToken ? (
-                  <MessageScrollerItem>
-                    <Message className="py-1">
-                      <MessageContent className="w-full">
-                        <span
-                          role="status"
-                          className="flex items-center gap-2 py-1 text-sm text-muted-foreground"
-                        >
-                          <Spinner
-                            className="size-3.5 motion-reduce:animate-none"
-                            aria-hidden="true"
-                          />
-                          {t(`chat.stage.${stage}`)}
-                        </span>
-                      </MessageContent>
-                    </Message>
-                  </MessageScrollerItem>
-                ) : null}
 
                 {error ? (
                   <MessageScrollerItem>
@@ -1235,7 +1216,6 @@ function ChatSession({
 
       <form
         className="w-full shrink-0 border-t border-border bg-card px-3 pt-2 pb-[calc(0.75rem+env(safe-area-inset-bottom))] md:px-4 md:pt-3"
-        aria-busy={busy}
         onSubmit={handleSubmit}
       >
         <FieldGroup className="mx-auto max-w-3xl gap-1.5">
@@ -1260,17 +1240,32 @@ function ChatSession({
                 align="block-end"
                 className="flex w-full items-center justify-between border-t border-border px-2.5 py-1 md:px-3 md:py-1.5"
               >
-                <InputGroupText
-                  id="research-copilot-hint"
-                  aria-label={t("chat.composer_hint")}
-                  className="sr-only flex min-w-0 flex-1 flex-wrap items-center gap-1 text-[11px] text-foreground/65 sm:not-sr-only sm:flex dark:text-muted-foreground"
-                >
-                  <kbd className={CHAT_KEYCAP_CLASSNAME}>Enter</kbd>
-                  <span>{t("chat.composer_send")}</span>
-                  <span aria-hidden="true">·</span>
-                  <kbd className={CHAT_KEYCAP_CLASSNAME}>Shift + Enter</kbd>
-                  <span>{t("chat.composer_newline")}</span>
-                </InputGroupText>
+                {busy ? (
+                  <InputGroupText
+                    id="research-copilot-hint"
+                    role="status"
+                    aria-atomic="true"
+                    className="min-w-0 gap-2 text-xs"
+                  >
+                    <Spinner
+                      className="size-3.5 shrink-0 motion-reduce:animate-none"
+                      aria-hidden="true"
+                    />
+                    {t(`chat.stage.${progressStage}`)}
+                  </InputGroupText>
+                ) : (
+                  <InputGroupText
+                    id="research-copilot-hint"
+                    aria-label={t("chat.composer_hint")}
+                    className="sr-only flex min-w-0 flex-1 flex-wrap items-center gap-1 text-[11px] text-foreground/65 sm:not-sr-only sm:flex dark:text-muted-foreground"
+                  >
+                    <kbd className={CHAT_KEYCAP_CLASSNAME}>Enter</kbd>
+                    <span>{t("chat.composer_send")}</span>
+                    <span aria-hidden="true">·</span>
+                    <kbd className={CHAT_KEYCAP_CLASSNAME}>Shift + Enter</kbd>
+                    <span>{t("chat.composer_newline")}</span>
+                  </InputGroupText>
+                )}
                 {busy ? (
                   <InputGroupButton
                     type="button"
@@ -1317,7 +1312,7 @@ function SenseiIcon({ framed = false }: { framed?: boolean }) {
       className={cn(
         "relative inline-flex shrink-0 items-center justify-center",
         framed
-          ? "size-8 rounded-xl border border-primary/30 bg-primary/10 text-primary shadow-inner md:size-9"
+          ? cn("size-8 rounded-xl border shadow-inner md:size-9", SENSEI_ACCENT)
           : "size-4.5",
       )}
     >
