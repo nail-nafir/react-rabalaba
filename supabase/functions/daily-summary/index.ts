@@ -316,8 +316,8 @@ Deno.serve(async (req: Request) => {
   for (const item of due) {
     const startIso = new Date(item.startMs).toISOString();
     const endIso = new Date(item.endMs).toISOString();
-    const rowsBetween = (column: "closed_at" | "opened_at") =>
-      collectPaginatedRows<TradeRow>(async (from: number, to: number) => {
+    const rowsBetween = (column: "closed_at" | "opened_at"): Promise<TradeRow[]> =>
+      collectPaginatedRows(async (from: number, to: number) => {
         let query = db.from("journal_trades").select(cols);
         if (column === "closed_at") query = query.neq("status", "open");
         const { data, error } = await query

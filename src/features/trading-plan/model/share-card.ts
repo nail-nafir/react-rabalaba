@@ -2,7 +2,6 @@ import type { TFunction } from "i18next";
 import {
   formatPrice,
   formatRatio,
-  formatDayMonth,
   formatDateNumeric,
   formatClock,
   formatVolume,
@@ -22,7 +21,7 @@ import {
   niceTicks,
   priceToRatio,
   spreadLabels,
-  dateTickIndices,
+  chartDateTicks,
   mapMarkerToCandle,
   type TradeSetupModel,
   type ChartMarker,
@@ -738,20 +737,22 @@ export function buildShareCardSvg(
     })
     .join("");
 
-  const dateAxisSvg = view.length
-    ? dateTickIndices(view.length, Math.max(2, Math.floor((projX - left) / 100)))
-        .map((idx, i, arr) => {
-          const cx = xAt(idx);
-          const anchor =
-            i === 0 ? "start" : i === arr.length - 1 ? "end" : "middle";
-          const grid = showGrid
-            ? `<line x1="${n(cx)}" y1="${top}" x2="${n(cx)}" y2="${fullPlotBottom}" stroke="${C.border}" stroke-width="1" stroke-dasharray="2 3" opacity="0.45"/>`
-            : "";
-          const txt = `<text x="${n(cx)}" y="${fullPlotBottom + 16}" fill="${C.muted}" font-size="12.5" text-anchor="${anchor}" font-family="${FONT}">${esc(formatDayMonth(view[idx].timestamp, meta.locale))}</text>`;
-          return `${grid}${txt}`;
-        })
-        .join("")
-    : "";
+  const dateAxisSvg = chartDateTicks(
+    view,
+    tfCandles[vp.start - 1]?.timestamp,
+    slot,
+    meta.locale,
+    100,
+  )
+    .map(({ index, label }) => {
+      const cx = xAt(index);
+      const grid = showGrid
+        ? `<line x1="${n(cx)}" y1="${top}" x2="${n(cx)}" y2="${fullPlotBottom}" stroke="${C.border}" stroke-width="1" stroke-dasharray="2 3" opacity="0.45"/>`
+        : "";
+      const txt = `<text x="${n(cx)}" y="${fullPlotBottom + 16}" fill="${C.muted}" font-size="12.5" text-anchor="start" font-family="${FONT}">${esc(label)}</text>`;
+      return `${grid}${txt}`;
+    })
+    .join("");
 
   const rightDividerSvg = `<line x1="${n(projX)}" y1="${top}" x2="${n(projX)}" y2="${fullPlotBottom}" stroke="${C.border}" stroke-width="1" opacity="0.5"/>`;
 

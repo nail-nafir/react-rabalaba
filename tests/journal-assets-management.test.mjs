@@ -33,7 +33,7 @@ test("asset-name migration only backfills blank names", () => {
 
 test("asset table waits for every initial source and has aligned skeletons", () => {
   const table = read(
-    "src/features/management/components/journal-assets-table.tsx",
+    "src/features/console/components/journal-assets-table.tsx",
   );
   const skeletons = read("src/components/shared/skeleton-card.tsx");
   const skeletonRow = skeletons.match(
@@ -93,7 +93,7 @@ test("a batch notifies the asset table on completion, not for each price", async
 
 test("admin charts use local calendar days and preserve the lifetime total", async () => {
   const { monthlyActivity } = await server.ssrLoadModule(
-    "/src/features/management/model/monthly-activity.ts",
+    "/src/features/console/model/monthly-activity.ts",
   );
   const start = new Date(2024, 1, 1).getTime();
   const end = new Date(2024, 2, 1).getTime();
@@ -120,7 +120,7 @@ test("admin charts use local calendar days and preserve the lifetime total", asy
 });
 
 test("short codes stay masked and publication slots match the SQL constraint", async () => {
-  const { maskCode } = await server.ssrLoadModule("/src/features/management/model/admin-utils.ts");
+  const { maskCode } = await server.ssrLoadModule("/src/features/console/model/console-utils.ts");
   assert.equal(maskCode("X"), "●");
   assert.equal(maskCode("ABCD"), "●●●●");
   assert.equal(maskCode("ABCDE"), "●BCDE");

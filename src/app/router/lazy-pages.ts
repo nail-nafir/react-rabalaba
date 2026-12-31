@@ -6,26 +6,29 @@ export const CalculatorPage = lazy(() => import("@/pages/calculator"));
 export const CalendarPage = lazy(() => import("@/pages/calendar"));
 export const LearnPage = lazy(() => import("@/pages/learn"));
 export const SubscriptionPage = lazy(() => import("@/pages/subscription"));
-export const AdminPage = lazy(() => import("@/pages/management"));
-export const AdminAssetsPage = lazy(() => import("@/pages/management/assets"));
-export const AdminUsersPage = lazy(() => import("@/pages/management/users"));
-export const AdminCodesPage = lazy(() => import("@/pages/management/codes"));
-export const AdminInvitationsPage = lazy(
-  () => import("@/pages/management/invitations"),
+export const ConsolePage = lazy(() => import("@/pages/console"));
+export const ConsoleAssetsPage = lazy(() => import("@/pages/console/assets"));
+export const ConsoleUsersPage = lazy(() => import("@/pages/console/users"));
+export const ConsoleCodesPage = lazy(() => import("@/pages/console/codes"));
+export const ConsoleInvitationsPage = lazy(
+  () => import("@/pages/console/invitations"),
 );
-export const AdminTestimonialsPage = lazy(
-  () => import("@/pages/management/testimonials"),
+export const ConsoleTestimonialsPage = lazy(
+  () => import("@/pages/console/testimonials"),
 );
-export const AdminPlansPage = lazy(() => import("@/pages/management/plans"));
-export const AdminPaymentsPage = lazy(
-  () => import("@/pages/management/payments"),
+export const ConsolePlansPage = lazy(() => import("@/pages/console/plans"));
+export const ConsolePaymentsPage = lazy(
+  () => import("@/pages/console/payments"),
 );
-export const AdminDisclaimerPage = lazy(
-  () => import("@/pages/management/disclaimer"),
+export const ConsoleDisclaimerPage = lazy(
+  () => import("@/pages/console/disclaimer"),
+);
+export const ConsoleSettingsPage = lazy(
+  () => import("@/pages/console/settings"),
 );
 export const InvitePage = lazy(() => import("@/pages/invite"));
-export const AdminSystemPage = lazy(
-  () => import("@/pages/management/statistics"),
+export const ConsoleStatisticsPage = lazy(
+  () => import("@/pages/console/statistics"),
 );
 export const LoginPage = lazy(() => import("@/pages/login"));
 export const RegisterPage = lazy(() => import("@/pages/register"));

@@ -12,28 +12,29 @@ React/Vite, Cloudflare Pages (`/api/`), Supabase Auth/Postgres.
 
 ## Menjalankan proyek
 
-- Node.js, `npm ci`. Jika perlu, buat `.env` dari [.env.example](.env.example). Isi VITE_SUPABASE_URL dan VITE_SUPABASE_PUBLISHABLE_KEY dev.
+- Node 24, `npm ci`. Isi `.env` dev sesuai [.env.example](.env.example). Jaga alias [TypeScript](package.json) 7 untuk `tsc`, 6 untuk API lint/tes.
 - `npm run dev` → `/terminal/market` (akses penyedia). `npm run wrangler` → Pages 8888, [AI](wrangler.toml) memakai kuota asli.
-- [Skrip](package.json) `npm run build` → `dist/`, `npm run preview`.
+- `npm run build` → `dist/`, `npm run preview`.
 
 ## Peta kode
 
-`src/main.tsx` → `src/app/{providers,router}/index.tsx` → `src/pages/` → `src/features/`. `@/` = `src/`.
+`src/` (`@/`) · `main.tsx → app/{providers,router} → pages → features`
 
-| Tugas | Mulai di | Tes (`tests/*.test.mjs`) |
+| Tugas | Kode | Tes (`tests/*.test.mjs`) |
 |---|---|---|
 | Harga | [Terminal](src/pages/terminal.tsx), asset-signal-table.tsx, useScreenerUniverse | screener-universe, proxy |
 | Sinyal | [computeSignal](src/core/engine/signals.ts), [indikator](src/core/engine/indicators.ts) | signal-engine, signal-suppressed, regime-engine, indicators-edge-cases |
 | Grafik/rencana | [Dialog aset](src/features/trading-plan/components/asset-detail-dialog.tsx) | chart-indicators, trade-setup-model, engine-research |
 | Jurnal | JournalTerminalContent, [posisi](src/features/follow-trade/) | signal-episode, follow-trade-model, journal-period, public-journal-success-rates |
 | Otomasi | [Keputusan](src/core/automation/), [handler Deno](supabase/functions/) | auto-journal-core, daily-summary, alerts, asset-discovery-core |
-| Akun | useAuth, [admin](src/app/layouts/admin-layout.tsx), [pengelolaan](src/features/management/) | premium-trial, auth-redirect, testimonial-schema, journal-assets-management |
+| Akun | useAuth, [console](src/app/layouts/console-layout.tsx), [pengelolaan](src/features/console/) | premium-trial, auth-redirect, testimonial-schema, journal-assets-management |
+| Landing | Three.js, 4 kartu rata tengah. Judul pertanyaan, tanda baca ? dan !. Akademi ID Rp, EN USD | landing-redesign |
 | Lainnya | [Chat](src/features/chat/), [kalender](src/features/economic-calendar/), [kalkulator](src/features/learn/model/calculator-model.ts) | chat, calendar, calculator |
 
-- [Redux](src/store/index.ts) untuk sesi/filter/UI, TanStack Query untuk server/cache. Sertakan ID akun pada kunci privat.
-- Jaringan di `src/services/api/` atau handler, adapter → UnifiedAsset. Jaga `src/core/` murni.
-- Pakai `src/components/`, token Tailwind di `src/index.css`, berkas kebab-case, komponen PascalCase, hook `use-*.ts`.
-- Sinkronkan [terjemahan](src/assets/locales/) `id.json`/`en.json`. Uji memuat, kosong, gagal dan akses terbatas.
+- [Redux](src/store/index.ts) sesi/filter/UI. TanStack Query server/cache, ID akun di kunci privat.
+- Jaringan di `services/api/` atau handler, adapter → UnifiedAsset. `core/` murni.
+- `components/`, Tailwind `index.css`, berkas kebab-case, komponen PascalCase, hook `use-*.ts`.
+- Sinkronkan [ID/EN](src/assets/locales/) termasuk key dinamis. Uji memuat, kosong, gagal dan akses terbatas.
 
 ## Jalur harga dan cache
 
@@ -222,7 +223,7 @@ Cek [migrasi](supabase/migrations/) berurutan, RLS, RPC dan trigger terbaru. Pub
 
 - market_hours_only mengikuti hari kerja 09.30–16.00 New York dan 09.00–15.00 Jakarta, tanpa kalender libur. Valas/komoditas melewati akhir pekan UTC. Kripto selalu aktif.
 - Pantau posisi meski simbol nonaktif. Acuan konteks tidak otomatis layak entri.
-- [Rekap Discord](src/core/automation/alerts.ts) menjumlahkan persentase posisi tertutup tanpa bobot modal. Cek results per jenis. Periode kosong bisa tanpa pesan.
+- [Rekap Discord](src/core/automation/alerts.ts) = jumlah % posisi tertutup tanpa bobot modal. Cek results per jenis. Periode kosong bisa tanpa pesan.
 
 ### Uji risiko lokal dengan data sintetis
 
@@ -238,7 +239,7 @@ Cek [migrasi](supabase/migrations/) berurutan, RLS, RPC dan trigger terbaru. Pub
 - Notifikasi → bandingkan alerts_total dan alerted. Pisahkan DISCORD_WEBHOOK_URL uji dan produksi. Rahasiakan nilainya.
 - Sensei `node --test tests/chat*.test.mjs`. Tiap edit → `npm test`, `npm run lint`, `npm run build`.
 - Uji LONG/SHORT, stop+TP satu lilin, gap, baca ulang, data usang, posisi lama, tamu, batas trial, premium, blokir dan admin.
-- Browser dan Edge berbagi `src/core/`. Jaga [edge-engine.ts](src/core/edge-engine.ts) bebas React, DOM dan jaringan. Setelah perubahan jalankan `npm run build:edge`. Jangan edit/commit tiga `_engine.mjs` hasilnya.
-- [ENGINE_REVISION](scripts/engine-source.mjs) mencakup nama dan isi semua .ts di `src/core`, `src/constants` dan `src/types` termasuk komentar. Adapter `src/services/` di luar hash.
-- Deploy, SQL dan pemicu manual hanya jika diminta. Cek target `deploy:*`, SQL jadwal, cadangan dan uji migrasi. Skema dahulu, lalu fungsi. Pages memakai `dist/` dan `functions/`.
+- [Core](src/core/edge-engine.ts) tanpa React/DOM/jaringan. Tiap edit → `npm run build:edge`, lalu `deno check --no-lock index.ts` di folder tiap fungsi. Jangan edit/commit `_engine.mjs`.
+- [ENGINE_REVISION](scripts/engine-source.mjs) = hash nama dan isi semua .ts di `src/{core,constants,types}` termasuk komentar. `src/services/` di luar hash.
+- Deploy, SQL dan pemicu manual hanya jika diminta. Cek target `deploy:*` (CLI v3 `--remote=<ref>`, konfirmasi manual), SQL jadwal, cadangan dan uji migrasi. Skema → fungsi. Pages = `dist/` + `functions/`.
 - Tinjau diff, tautan, simbol dan perintah. Laporkan tes dan batasnya. Verifikasi RLS, cron, webhook dan data produksi terpisah.

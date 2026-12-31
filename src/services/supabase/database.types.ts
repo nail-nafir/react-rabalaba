@@ -344,6 +344,18 @@ export type FeaturedTestimonialInsert = Pick<
 
 export type FeaturedTestimonialUpdate = Partial<FeaturedTestimonialInsert>;
 
+/** Public aggregate rating summary across approved non-blocked submissions. */
+export interface PublicTestimonialSummaryRow {
+  total_count: number;
+  average_rating: number;
+  rating_5_count: number;
+  rating_4_count: number;
+  rating_3_count: number;
+  rating_2_count: number;
+  rating_1_count: number;
+  verified_count: number;
+}
+
 /** Supabase JS 2.110's schema generic requires each handwritten shape to carry
  *  generated object-literal semantics; this mapped copy preserves exact keys. */
 type DbRecord<T> = { [Key in keyof T]: T[Key] };
@@ -453,6 +465,11 @@ export interface Database {
       get_public_journal_success_rates: {
         Args: Record<string, never>;
         Returns: PublicJournalSuccessRateRow[];
+      };
+      /** Public aggregate testimonial rating summary across all approved users. */
+      get_public_testimonial_summary: {
+        Args: Record<string, never>;
+        Returns: PublicTestimonialSummaryRow[];
       };
       /** Service-role-only atomic claim for an aligned auto-journal slot. */
       claim_auto_journal_slot: {

@@ -270,7 +270,7 @@ test("terminal is fixed to active period while admin statistics stays lifetime",
     "utf8",
   );
   const adminStatistics = readFileSync(
-    new URL("../src/pages/management/statistics.tsx", import.meta.url),
+    new URL("../src/pages/console/statistics.tsx", import.meta.url),
     "utf8",
   );
 
@@ -278,7 +278,7 @@ test("terminal is fixed to active period while admin statistics stays lifetime",
   assert.doesNotMatch(terminal, /JournalPeriodBar|setScope|period_scope/);
   assert.match(adminStatistics, /useJournalActivity\(monthStart\)/);
   const activity = readFileSync(
-    new URL("../src/features/management/hooks/use-journal-activity.ts", import.meta.url),
+    new URL("../src/features/console/hooks/use-journal-activity.ts", import.meta.url),
     "utf8",
   );
   assert.match(activity, /count: "exact", head: true/);
@@ -291,7 +291,7 @@ test("terminal is fixed to active period while admin statistics stays lifetime",
 test("period settings reuse the compact shared controls", () => {
   const source = readFileSync(
     new URL(
-      "../src/features/management/components/journal-period-settings.tsx",
+      "../src/features/console/components/journal-period-settings.tsx",
       import.meta.url,
     ),
     "utf8",
@@ -306,12 +306,12 @@ test("period settings reuse the compact shared controls", () => {
 
 test("failed settings saves roll back and rethrow before the success toast path", () => {
   const hook = readFileSync(
-    new URL("../src/features/management/hooks/use-journal-settings.ts", import.meta.url),
+    new URL("../src/features/console/hooks/use-journal-settings.ts", import.meta.url),
     "utf8",
   );
   const dialog = readFileSync(
     new URL(
-      "../src/features/management/components/journal-settings-dialog.tsx",
+      "../src/features/console/components/journal-settings-panel.tsx",
       import.meta.url,
     ),
     "utf8",

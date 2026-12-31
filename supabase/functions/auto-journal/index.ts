@@ -409,7 +409,7 @@ Deno.serve(async (req: Request) => {
         closed_at: c.closed_at,
         highest_tp_reached: c.highest_tp_reached,
         exit_reason: c.exit_reason,
-        reversed: c.reversed ?? false,
+        reversed: (c as typeof c & { reversed?: boolean }).reversed ?? false,
       })
       .eq("id", c.id)
       .eq("status", "open")

@@ -173,9 +173,8 @@ test("static translation references and plural families exist in both locales", 
   }
 });
 
-test("dynamic trading, asset and trial keys resolve for their supported values", async () => {
+test("dynamic trading, calculator, asset and trial keys resolve for their supported values", async () => {
   const { ASSET_FILTER_TYPES } = await load("/src/constants/taxonomy/asset.ts");
-  const { RISK_LEVELS } = await load("/src/constants/taxonomy/risk.ts");
   const { buildTradeSetupModel } = await load(
     "/src/features/trading-plan/model/trade-setup-model.ts",
   );
@@ -196,7 +195,9 @@ test("dynamic trading, asset and trial keys resolve for their supported values",
     ...ASSET_FILTER_TYPES.map(
       (type) => `common.asset_types.${type.replaceAll("-", "_")}`,
     ),
-    ...RISK_LEVELS.map((risk) => `common.risk_levels.${risk}`),
+    ...["safe", "moderate", "danger"].map(
+      (risk) => `calculator.risk_levels.${risk}`,
+    ),
     ...model.levels.map((level) => `dialog.${level.labelKey}`),
     ...["rising", "falling", "flat"].map((trend) => `dialog.obv_${trend}`),
     ...["free", "trial", "premium"].map((tier) => `license.tier_${tier}`),

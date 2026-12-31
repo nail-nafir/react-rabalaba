@@ -2,23 +2,25 @@ import { createBrowserRouter, Navigate } from "react-router-dom";
 import { Suspense, type ReactNode } from "react";
 import { RootLayout } from "@/app/layouts/root-layout";
 import { AuthLayout } from "@/app/layouts/auth-layout";
-import { AdminLayout } from "@/app/layouts/admin-layout";
+import { ConsoleLayout } from "@/app/layouts/console-layout";
 import { ErrorBoundary } from "@/components/shared/error-boundary";
 import { PageLoader } from "@/components/shared/page-loader";
+import { LegacyAdminRedirect } from "@/app/router/legacy-admin-redirect";
 import {
-  AdminAssetsPage,
-  AdminCodesPage,
-  AdminDisclaimerPage,
-  AdminInvitationsPage,
-  AdminPage,
-  AdminPaymentsPage,
-  AdminPlansPage,
-  AdminSystemPage,
-  AdminTestimonialsPage,
-  AdminUsersPage,
   AuthCallbackPage,
   CalculatorPage,
   CalendarPage,
+  ConsoleAssetsPage,
+  ConsoleCodesPage,
+  ConsoleDisclaimerPage,
+  ConsoleInvitationsPage,
+  ConsolePage,
+  ConsolePaymentsPage,
+  ConsolePlansPage,
+  ConsoleSettingsPage,
+  ConsoleStatisticsPage,
+  ConsoleTestimonialsPage,
+  ConsoleUsersPage,
   InvitePage,
   LandingPage,
   LearnPage,
@@ -92,58 +94,70 @@ export const router = createBrowserRouter([
     ],
   },
   {
-    path: "/admin",
+    path: "/console",
     element: (
       <ErrorBoundary>
-        <AdminLayout />
+        <ConsoleLayout />
       </ErrorBoundary>
     ),
     children: [
       {
         index: true,
-        element: lazyRoute(<AdminPage />),
+        element: lazyRoute(<ConsolePage />),
       },
       {
         path: "assets",
-        element: lazyRoute(<AdminAssetsPage />),
+        element: lazyRoute(<ConsoleAssetsPage />),
       },
       {
         path: "users",
-        element: lazyRoute(<AdminUsersPage />),
+        element: lazyRoute(<ConsoleUsersPage />),
       },
       {
         path: "codes",
-        element: lazyRoute(<AdminCodesPage />),
+        element: lazyRoute(<ConsoleCodesPage />),
       },
       {
         path: "billing",
-        element: <Navigate to="/admin/codes" replace />,
+        element: <Navigate to="/console/codes" replace />,
       },
       {
         path: "plans",
-        element: lazyRoute(<AdminPlansPage />),
+        element: lazyRoute(<ConsolePlansPage />),
       },
       {
         path: "payments",
-        element: lazyRoute(<AdminPaymentsPage />),
+        element: lazyRoute(<ConsolePaymentsPage />),
       },
       {
         path: "disclaimer",
-        element: lazyRoute(<AdminDisclaimerPage />),
+        element: lazyRoute(<ConsoleDisclaimerPage />),
+      },
+      {
+        path: "settings",
+        element: lazyRoute(<ConsoleSettingsPage />),
       },
       {
         path: "invitations",
-        element: lazyRoute(<AdminInvitationsPage />),
+        element: lazyRoute(<ConsoleInvitationsPage />),
       },
       {
         path: "testimonials",
-        element: lazyRoute(<AdminTestimonialsPage />),
+        element: lazyRoute(<ConsoleTestimonialsPage />),
       },
       {
         path: "statistics",
-        element: lazyRoute(<AdminSystemPage />),
+        element: lazyRoute(<ConsoleStatisticsPage />),
       },
     ],
+  },
+  {
+    path: "/admin",
+    element: <LegacyAdminRedirect />,
+  },
+  {
+    path: "/admin/*",
+    element: <LegacyAdminRedirect />,
   },
   {
     element: <AuthLayout />,

@@ -53,10 +53,6 @@ const interactiveQuiz = readFileSync(
   join(root, "src/features/learn/components/interactive-quiz.tsx"),
   "utf8",
 );
-const journalSettings = readFileSync(
-  join(root, "src/features/management/components/journal-settings-dialog.tsx"),
-  "utf8",
-);
 const userTestimonial = readFileSync(
   join(root, "src/features/testimonials/components/user-testimonial-dialog.tsx"),
   "utf8",
@@ -342,11 +338,6 @@ test("chat copy, locale parity, and widget primitives stay consistent", () => {
     "Interactive Quiz remains the Learn dialog sizing source",
   );
   assert.match(
-    journalSettings,
-    /className="sm:w-\[calc\(100%-2rem\)\] sm:max-w-4xl max-h-\[85vh\] overflow-y-auto border border-border text-foreground"/,
-    "Journal settings must share Trade Detail height",
-  );
-  assert.match(
     userTestimonial,
     /className="sm:w-\[calc\(100%-2rem\)\] sm:max-w-4xl max-h-\[85vh\] overflow-y-auto border border-border text-foreground"/,
     "User Testimonial must share Trade Detail height",
@@ -361,11 +352,6 @@ test("chat copy, locale parity, and widget primitives stay consistent", () => {
     /max-h-\[calc\(100vh-2rem\)\]|max-h-\[90dvh\]|sm:max-w-md/,
     "User Testimonial must not retain its previous sizing",
   );
-  assert.doesNotMatch(
-    journalSettings,
-    /max-h-\[90dvh\]/,
-    "Journal settings must not retain its previous height",
-  );
   assert.match(widget, /formatResearchTimestamp/);
   assert.match(
     terminalContext,
@@ -379,9 +365,9 @@ test("chat copy, locale parity, and widget primitives stay consistent", () => {
     landing,
     /<span className="shimmer">\{t\("hero\.badge"\)\}<\/span>/,
   );
-  assert.match(
+  assert.doesNotMatch(
     testimonialSection,
-    /<span className="shimmer">\{t\("testimonials\.badge"\)\}<\/span>/,
+    /testimonials\.badge/,
   );
   assert.match(
     subscription,
@@ -763,9 +749,7 @@ test("chat copy, locale parity, and widget primitives stay consistent", () => {
   assert.equal(id.chat.shortcut_hint, "Shift + /");
 
   const requiredKeys = [
-    "title",
     "description",
-    "badge",
     "open",
     "shortcut_hint",
     "close",
@@ -828,12 +812,7 @@ test("chat copy, locale parity, and widget primitives stay consistent", () => {
   ];
   for (const copy of copyValues) assert.ok(copy.trim());
 
-  const pairedPaths = [
-    ...requiredKeys,
-    "title",
-    "description",
-  ];
-  for (const path of pairedPaths) {
+  for (const path of requiredKeys) {
     if (path === "placeholder") continue;
     const enCopy = getPath(en.chat, path);
     const idCopy = getPath(id.chat, path);

@@ -240,6 +240,14 @@ test("spreadLabels: overlapping axis labels separate, order kept, inside bounds"
   assert.deepEqual(spreadLabels([5, 50], 20, 10, 400), [10, 50], "clamped to the top");
 });
 
+test("defaultFrameSpan uses Terminal candle spacing within its zoom limits", async () => {
+  const { defaultFrameSpan } = await loadModule(SRC);
+  assert.equal(defaultFrameSpan(50), 12);
+  assert.equal(defaultFrameSpan(220), 40);
+  assert.equal(defaultFrameSpan(1355), 246);
+  assert.equal(defaultFrameSpan(2400), 360);
+});
+
 test("defaultFrame: same span everywhere; long closed trades open at the close", async () => {
   const { defaultFrame } = await loadModule(SRC);
   assert.deepEqual(defaultFrame(500, 120), { start: 380, span: 120 }, "no trade: latest bars");
@@ -340,6 +348,75 @@ test("dateTickIndices: unique, in range, edge cases", async () => {
 
   assert.deepEqual(dateTickIndices(0), []); // empty
   assert.deepEqual(dateTickIndices(4, 7), [0, 1, 2, 3]); // length < count
+});
+
+test("chart dates follow local day boundaries and keep a label within a single day", async () => {
+  const { chartDateTicks } = await loadModule(SRC);
+  const candles = Array.from({ length: 52 }, (_, hour) => ({
+    timestamp: new Date(2025, 11, 31, 22 + hour).getTime() / 1000,
+  }));
+  const ticks = (start, end, locale = "id") =>
+    chartDateTicks(
+      candles.slice(start, end),
+      candles[start - 1]?.timestamp,
+      5.5,
+      locale,
+    );
+  assert.deepEqual(ticks(1, 52), [
+    { index: 1, label: "01-01" },
+    { index: 25, label: "02-01" },
+    { index: 49, label: "03-01" },
+  ]);
+  assert.deepEqual(ticks(3, 52, "en"), [
+    { index: 23, label: "01-02" },
+    { index: 47, label: "01-03" },
+  ]);
+  assert.deepEqual(ticks(4, 16), [{ index: 0, label: "01-01" }]);
+  assert.deepEqual(ticks(0, 0), []);
+});
+
+test("dense daily charts keep distinct dates, enough space and the newest label", async () => {
+  const { chartDateTicks } = await loadModule(SRC);
+  const candles = Array.from({ length: 360 }, (_, day) => ({
+    timestamp: new Date(2026, 0, 1 + day).getTime() / 1000,
+  }));
+  const ticks = chartDateTicks(candles, undefined, 2, "id");
+  assert.ok(ticks.length > 1);
+  assert.equal(ticks.at(-1).index, candles.length - 1);
+  for (let i = 1; i < ticks.length; i++) {
+    assert.ok((ticks[i].index - ticks[i - 1].index) * 2 >= 80);
+  }
+  const newYears = [2025, 2026].map((year) => ({
+    timestamp: new Date(year, 0, 1).getTime() / 1000,
+  }));
+  assert.deepEqual(chartDateTicks(newYears, undefined, 100, "id"), [
+    { index: 1, label: "01-01" },
+  ]);
+});
+
+test("the Terminal share card labels each simulated day once", async () => {
+  const { buildTradeSetupModel } = await loadModule(SRC);
+  const { buildShareCardSvg } = await loadModule(
+    "/src/features/trading-plan/model/share-card.ts",
+  );
+  const candles = makeCandles(Array(72).fill(100)).map((candle, i) => ({
+    ...candle,
+    timestamp: new Date(2026, 0, 10, i).getTime() / 1000,
+  }));
+  const svg = buildShareCardSvg(
+    buildTradeSetupModel(candles, longPlan, "long", 100),
+    {
+      candles,
+      assetType: "crypto",
+      currentPrice: 100,
+      symbol: "TEST",
+      strength: 80,
+      locale: "id",
+    },
+    (key) => key,
+  );
+  const labels = [...svg.matchAll(/>(\d{2}-\d{2})<\/text>/g)].map((m) => m[1]);
+  assert.deepEqual(labels, ["10-01", "11-01", "12-01"]);
 });
 
 test("mapMarkerToCandle: nearest index for in-range timestamps", async () => {

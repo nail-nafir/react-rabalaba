@@ -244,6 +244,42 @@ test("BTC and Gold benchmarks normalize from their first available close", async
   assert.deepEqual(result.map(({ goldPct }) => goldPct), [null, 0, 0, -10]);
 });
 
+test("an incomplete Yahoo benchmark leaves the journal and the other benchmark intact", async () => {
+  const { buildJournalPerformanceSeries, journalWindow } = await loadModule();
+  const start = Date.UTC(2026, 7, 29, 1);
+  const now = start + 3_600_000;
+  const btcPct = yahooChart([
+    { at: start, close: 100 },
+    { at: now, close: 105 },
+    { at: now + 60_000, close: 120 }, // A future sample in the same WIB hour.
+  ]);
+
+  for (const goldPct of [
+    { indicators: { quote: [{}] } }, // Yahoo can return 200 with no candles.
+    { timestamp: [start / 1000] },
+    { timestamp: null, indicators: { quote: [] } },
+    { timestamp: [null, 1e20], indicators: { quote: [{ close: [20, 30] }] } },
+  ]) {
+    const points = buildJournalPerformanceSeries({
+      history: [
+        closedTrade({
+          id: "sample",
+          assetType: "crypto",
+          followedAt: start,
+          closePrice: 110,
+        }),
+      ],
+      timeframe: "1D",
+      span: journalWindow("1D", start, now),
+      nowMs: now,
+      benchmarkData: { btcPct, goldPct },
+    });
+    assert.ok(points.every((point) => point.goldPct === null));
+    assert.equal(points[9].btcPct, 5);
+    assert.equal(points[9].cumPct, 10);
+  }
+});
+
 test("benchmark query windows match each journal timeframe", async () => {
   const { benchmarkQueryWindow } = await loadModule();
   const now = Date.UTC(2026, 7, 29);

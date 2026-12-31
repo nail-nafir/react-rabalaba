@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from "react";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { useMarketData } from "@/services/queries/use-market-data";
 import { usePeriodCandles } from "@/services/queries/use-period-candles";
@@ -68,10 +69,7 @@ import type { ChartShareSnapshot } from "@/features/trading-plan/model/chart-ind
 
 const EMPTY_SIBLINGS: FollowedTrade[] = [];
 
-function formatTradeDuration(
-  durationMs: number,
-  t: (key: string, opts?: Record<string, unknown>) => string,
-): string | null {
+function formatTradeDuration(durationMs: number, t: TFunction): string | null {
   if (!Number.isFinite(durationMs) || durationMs < 60_000) return null;
   const totalMinutes = Math.floor(durationMs / 60_000);
   if (totalMinutes < 60) {

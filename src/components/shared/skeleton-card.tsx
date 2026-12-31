@@ -180,7 +180,7 @@ export function SkeletonJournalAssetRow() {
 /** Loading row for the admin registered-users table (registered-users-table).
  *  Mirrors its 7 columns: joined (date+time), email, role, tier (+ code),
  *  last login (date+time), disclaimer, actions. */
-export function SkeletonAdminUserRow() {
+export function SkeletonConsoleUserRow() {
   return (
     <>
       <TableCell>

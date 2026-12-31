@@ -225,7 +225,7 @@ export function SignalAssetDialog({ trigger }: SignalAssetDialogProps) {
                           {tracked
                             ? t("market.add_ticker_already_favorite_badge")
                             : pending
-                              ? t("admin.add_asset_selected")
+                              ? t("console.add_asset_selected")
                               : suggestion.typeDisp || suggestion.quoteType}
                         </Badge>
                       </button>

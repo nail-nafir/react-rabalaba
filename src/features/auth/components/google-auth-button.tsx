@@ -53,31 +53,20 @@ export function GoogleAuthButton({ redirect }: GoogleAuthButtonProps) {
   };
 
   return (
-    <div className="space-y-4 animate-in fade-in duration-500 delay-150">
-      {/* Divider */}
-      <div className="flex items-center gap-3">
-        <span className="h-px flex-1 bg-border/60" />
-        <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/60">
-          {t("auth.or_continue_with")}
-        </span>
-        <span className="h-px flex-1 bg-border/60" />
-      </div>
-
-      <Button
-        type="button"
-        variant="outline"
-        size="lg"
-        onClick={onClick}
-        disabled={isLoading}
-        className="h-10 w-full cursor-pointer gap-2 rounded-lg border-border/80 text-xs font-extrabold transition-all hover:-translate-y-px active:translate-y-px active:scale-[0.985]"
-      >
-        {isLoading ? (
-          <Spinner className="h-4 w-4" />
-        ) : (
-          <GoogleIcon className="h-4 w-4" />
-        )}
-        <span>{t("auth.continue_with_google")}</span>
-      </Button>
-    </div>
+    <Button
+      type="button"
+      variant="outline"
+      size="lg"
+      onClick={onClick}
+      disabled={isLoading}
+      className="w-full cursor-pointer gap-2"
+    >
+      {isLoading ? (
+        <Spinner className="size-4" />
+      ) : (
+        <GoogleIcon className="size-4" />
+      )}
+      <span>{t("auth.continue_with_google")}</span>
+    </Button>
   );
 }

@@ -1,14 +1,104 @@
+import { useMemo } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/features/auth/hooks/use-auth";
 import { supabase } from "@/services/supabase/client";
 import type {
   FeaturedTestimonialRow,
+  PublicTestimonialSummaryRow,
   TestimonialSubmissionRow,
 } from "@/services/supabase/database.types";
 import type { TestimonialFormValues } from "@/features/testimonials/schemas/testimonial-schema";
 
 const FEATURED_TESTIMONIALS_KEY = ["featured-testimonials"] as const;
+const TESTIMONIAL_SUMMARY_KEY = ["public-testimonial-summary"] as const;
 const EMPTY_FEATURED: FeaturedTestimonialRow[] = [];
+
+export type RatingBucket = 1 | 2 | 3 | 4 | 5;
+
+export interface TestimonialRatingSummary {
+  totalCount: number;
+  averageRating: number;
+  distribution: Record<RatingBucket, number>;
+  verifiedCount: number;
+  positivePercent: number;
+  source: "all" | "featured";
+}
+
+function toSafeCount(value: unknown): number {
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? Math.round(n) : 0;
+}
+
+export function normalizeTestimonialSummaryRow(
+  row: PublicTestimonialSummaryRow | null | undefined,
+): TestimonialRatingSummary {
+  const distribution: Record<RatingBucket, number> = {
+    5: toSafeCount(row?.rating_5_count),
+    4: toSafeCount(row?.rating_4_count),
+    3: toSafeCount(row?.rating_3_count),
+    2: toSafeCount(row?.rating_2_count),
+    1: toSafeCount(row?.rating_1_count),
+  };
+  const totalCount = toSafeCount(row?.total_count);
+  const rawAvg = Number(row?.average_rating ?? 0);
+  const averageRating =
+    totalCount > 0 && Number.isFinite(rawAvg)
+      ? Math.max(1, Math.min(5, Math.round(rawAvg * 100) / 100))
+      : 0;
+  const positiveCount = distribution[5] + distribution[4];
+  const positivePercent =
+    totalCount > 0 ? Math.round((positiveCount / totalCount) * 100) : 0;
+
+  return {
+    totalCount,
+    averageRating,
+    distribution,
+    verifiedCount: toSafeCount(row?.verified_count),
+    positivePercent,
+    source: "all",
+  };
+}
+
+export function summarizeFeaturedTestimonials(
+  rows: readonly FeaturedTestimonialRow[],
+): TestimonialRatingSummary {
+  const distribution: Record<RatingBucket, number> = {
+    5: 0,
+    4: 0,
+    3: 0,
+    2: 0,
+    1: 0,
+  };
+  let sum = 0;
+  let verifiedCount = 0;
+
+  for (const row of rows) {
+    const bucket = Math.max(
+      1,
+      Math.min(5, Math.round(row.rating)),
+    ) as RatingBucket;
+    distribution[bucket] += 1;
+    sum += bucket;
+    if (row.verified_purchase) verifiedCount += 1;
+  }
+
+  const totalCount = rows.length;
+  const averageRating =
+    totalCount > 0 ? Math.round((sum / totalCount) * 100) / 100 : 0;
+  const positivePercent =
+    totalCount > 0
+      ? Math.round(((distribution[5] + distribution[4]) / totalCount) * 100)
+      : 0;
+
+  return {
+    totalCount,
+    averageRating,
+    distribution,
+    verifiedCount,
+    positivePercent,
+    source: "featured",
+  };
+}
 
 function myTestimonialKey(userId: string | null) {
   return ["my-testimonial", userId] as const;
@@ -34,6 +124,39 @@ export function useFeaturedTestimonials() {
     testimonials: query.data ?? EMPTY_FEATURED,
     isLoading: query.isLoading,
     isError: query.isError,
+    refetch: query.refetch,
+  };
+}
+
+export function useTestimonialSummary(
+  fallbackFeatured: readonly FeaturedTestimonialRow[],
+) {
+  const query = useQuery({
+    queryKey: TESTIMONIAL_SUMMARY_KEY,
+    staleTime: 60_000,
+    retry: false,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc(
+        "get_public_testimonial_summary",
+      );
+      if (error) throw error;
+      const rows = Array.isArray(data)
+        ? (data as PublicTestimonialSummaryRow[])
+        : data
+          ? [data as PublicTestimonialSummaryRow]
+          : [];
+      return normalizeTestimonialSummaryRow(rows[0]);
+    },
+  });
+
+  const summary = useMemo<TestimonialRatingSummary>(() => {
+    if (query.data) return query.data;
+    return summarizeFeaturedTestimonials(fallbackFeatured);
+  }, [query.data, fallbackFeatured]);
+
+  return {
+    summary,
+    isLoading: query.isLoading && fallbackFeatured.length === 0,
     refetch: query.refetch,
   };
 }
@@ -115,6 +238,7 @@ export function useMyTestimonial(enabled = true) {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey }),
         queryClient.invalidateQueries({ queryKey: FEATURED_TESTIMONIALS_KEY }),
+        queryClient.invalidateQueries({ queryKey: TESTIMONIAL_SUMMARY_KEY }),
       ]);
     },
   });
@@ -136,6 +260,7 @@ export function useMyTestimonial(enabled = true) {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey }),
         queryClient.invalidateQueries({ queryKey: FEATURED_TESTIMONIALS_KEY }),
+        queryClient.invalidateQueries({ queryKey: TESTIMONIAL_SUMMARY_KEY }),
       ]);
     },
   });

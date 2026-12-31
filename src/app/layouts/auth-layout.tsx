@@ -1,5 +1,6 @@
 import { Outlet, ScrollRestoration, Link } from 'react-router-dom';
 import { PageLoader } from '@/components/shared/page-loader';
+import { Auth3DStage } from '@/features/auth/components/auth-3d-stage';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/components/theme-provider';
 import { Sun, Moon, Laptop, Languages, ArrowLeft } from 'lucide-react';
@@ -31,9 +32,10 @@ export function AuthLayout() {
   ] as const;
 
   return (
-    <div className="flex min-h-screen flex-col bg-background text-foreground relative">
+    <div className="relative flex min-h-svh flex-col bg-muted text-foreground">
       <ScrollRestoration />
       <PageLoader />
+      <Auth3DStage />
 
       {/* Top Floating Navigation Controls */}
       <div className="absolute top-4 left-0 right-0 z-50 pointer-events-none md:top-6">
@@ -122,7 +124,7 @@ export function AuthLayout() {
       </div>
 
       {/* Auth Content Port */}
-      <main className="flex-1 flex items-center justify-center w-full max-w-7xl mx-auto px-6 py-4 pt-16 md:py-4">
+      <main className="relative z-10 flex flex-1 items-center justify-center w-full max-w-7xl mx-auto px-6 py-16 md:py-10">
         <Outlet />
       </main>
     </div>

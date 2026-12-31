@@ -3,6 +3,7 @@ import { Radio, ExternalLink } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { buttonVariants } from "../ui/button";
 import { cn } from "@/lib/utils";
+import { DISCORD_INVITE_URL } from "@/features/landing/constants/landing-data";
 
 export function Footer() {
   const { t } = useTranslation();
@@ -200,6 +201,19 @@ export function Footer() {
               >
                 Instagram <ExternalLink className="h-3 w-3" />
               </Link>
+            </li>
+            <li>
+              <a
+                href={DISCORD_INVITE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={cn(
+                  buttonVariants({ variant: "link" }),
+                  "p-0 h-auto font-normal text-muted-foreground hover:text-primary transition-colors inline-flex items-center gap-2",
+                )}
+              >
+                Discord <ExternalLink className="h-3 w-3" />
+              </a>
             </li>
           </ul>
         </div>

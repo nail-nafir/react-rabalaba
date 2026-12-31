@@ -1,5 +1,6 @@
 import type { TradingPlan, SignalDirection } from "@/types/asset";
 import type { NormalizedYahooCandle } from "@/core/market/candles";
+import { formatDayMonth } from "@/lib/formatters";
 
 /**
  * Candle window of the static share card (and the price scale it computes, so
@@ -7,6 +8,15 @@ import type { NormalizedYahooCandle } from "@/core/market/candles";
  * its frame from its pixel width instead (`defaultFrame`).
  */
 export const MAX_CANDLES = 120;
+
+/** Interactive chart limits, in candles. */
+export const MIN_SPAN = 12;
+export const MAX_VISIBLE = 360;
+
+/** Terminal spacing is 5.5 viewBox units (4.4 CSS px) per candle. */
+export function defaultFrameSpan(plotWidth: number): number {
+  return Math.min(MAX_VISIBLE, Math.max(MIN_SPAN, Math.round(plotWidth / 5.5)));
+}
 
 /**
  * Horizontal split between the candle area (left) and the level-badge / price
@@ -355,6 +365,42 @@ export function priceTicks(min: number, max: number, count = 5): number[] {
   return Array.from({ length: count }, (_, i) => min + step * i);
 }
 
+/** Anchor each label to the first bar of its local day, prioritizing recent days. */
+export function chartDateTicks(
+  view: readonly Pick<NormalizedYahooCandle, "timestamp">[],
+  previousTimestamp: number | undefined,
+  slot: number,
+  locale?: string,
+  minGap = 80,
+) {
+  const ticks: { index: number; label: string }[] = [];
+  const labels = new Set<string>();
+  let next = Infinity;
+  for (let index = view.length - 1; index >= 0; index--) {
+    if ((next - index) * slot < minGap) continue;
+    const { timestamp } = view[index];
+    const previous = view[index - 1]?.timestamp ?? previousTimestamp;
+    if (
+      previous != null &&
+      new Date(previous * 1000).toDateString() ===
+        new Date(timestamp * 1000).toDateString()
+    ) {
+      continue;
+    }
+
+    const label = formatDayMonth(timestamp, locale);
+    if (labels.has(label)) continue;
+    labels.add(label);
+    ticks.push({ index, label });
+    next = index;
+  }
+  // A zoomed-in window may contain only part of a single day.
+  if (!ticks.length && view.length) {
+    ticks.push({ index: 0, label: formatDayMonth(view[0].timestamp, locale) });
+  }
+  return ticks.reverse();
+}
+
 /** Evenly-spaced candle indices in [0..length-1], unique and ascending. */
 export function dateTickIndices(length: number, count = 7): number[] {
   if (length <= 0) return [];
@@ -437,7 +483,7 @@ export function buildRibbonSegments(
  * per-level distance (%) and reward (R) for the numeric panel.
  */
 export function buildTradeSetupModel(
-  candles: NormalizedYahooCandle[],
+  candles: readonly NormalizedYahooCandle[],
   plan: TradingPlan,
   signal: SignalDirection,
   currentPrice: number,

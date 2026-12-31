@@ -103,15 +103,23 @@ function benchmarkReturns(
   hourly: boolean,
   nowMs: number,
 ): (number | null)[] {
-  const close = result?.indicators.quote[0]?.close ?? [];
+  // Yahoo can return metadata and an empty quote without a timestamp array.
+  const timestamps = result?.timestamp;
+  const close = result?.indicators?.quote?.[0]?.close;
+  if (!Array.isArray(timestamps) || !Array.isArray(close)) {
+    return points.map(() => null);
+  }
+
   const today = bucketKey(nowMs, false);
   const prices = new Map<string, number>();
-  result?.timestamp.forEach((timestamp, index) => {
+  timestamps.forEach((timestamp, index) => {
     const price = close[index];
     if (typeof price !== "number" || !Number.isFinite(price) || price <= 0) {
       return;
     }
+    if (!Number.isFinite(timestamp) || timestamp <= 0) return;
     const ms = timestamp * 1000;
+    if (ms > nowMs) return;
     // The 1D query spans two days and hour keys repeat, so only today's candles count.
     if (hourly && bucketKey(ms, false) !== today) return;
     prices.set(bucketKey(ms, hourly), price);

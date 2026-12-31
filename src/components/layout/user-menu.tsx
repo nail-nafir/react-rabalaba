@@ -145,11 +145,11 @@ export function UserMenu() {
                 <>
                   <DropdownMenuGroup>
                     <DropdownMenuItem
-                      onClick={() => navigate("/admin")}
+                      onClick={() => navigate("/console")}
                       className="text-xs cursor-pointer"
                     >
                       <SlidersHorizontal className="h-4 w-4 text-muted-foreground" />
-                      {t("admin.console_entry")}
+                      {t("console.console_entry")}
                     </DropdownMenuItem>
                   </DropdownMenuGroup>
                   <DropdownMenuSeparator />

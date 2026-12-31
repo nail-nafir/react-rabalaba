@@ -42,7 +42,8 @@ test("every application overlay root has a matching Trigger", () => {
     const nonPrimitiveRoots = primitive === "Tooltip"
       ? count(/<Tooltip\s+formatter=\{/g)
       : 0;
-    const externallyTriggeredRoots = primitive === "AlertDialog" ? 1 : 0;
+    // testimonials-table opens programmatically; ManualActionCard shares one AlertDialogTrigger across two roots.
+    const externallyTriggeredRoots = primitive === "AlertDialog" ? 2 : 0;
     // The terminal's trade and asset dialogs open from the URL
     // (?trade= / ?symbol=), so rows and links write the URL instead of
     // wrapping a Trigger; focus still returns to the clicked row.
@@ -54,7 +55,7 @@ test("every application overlay root has a matching Trigger", () => {
     );
   }
   assert.match(
-    sources.find(({ path }) => path === "features/management/components/testimonials-table.tsx")?.source ?? "",
+    sources.find(({ path }) => path === "features/console/components/testimonials-table.tsx")?.source ?? "",
     /setDeleteOpen\(true\)/,
   );
 });
@@ -87,7 +88,7 @@ test("controlled visibility supports local async and on-demand detail dialogs", 
   );
   assert.equal(
     primitiveTags.Dialog.filter((tag) => /\bopen=/.test(tag)).length,
-    18, // 14 mutation workflows + URL-driven trade, asset, pattern and strategy detail.
+    17, // 13 mutation workflows + URL-driven trade, asset, pattern and strategy detail.
   );
   for (const primitive of [
     "Sheet",
@@ -261,7 +262,7 @@ test("overlay composition has no shared or imperative close workarounds", () => 
   }
 
   for (const path of [
-    "features/management/components/journal-asset-dialog.tsx",
+    "features/console/components/journal-asset-dialog.tsx",
     "features/market/components/signal-asset-dialog.tsx",
   ]) {
     const file = sources.find((candidate) => candidate.path === path);

@@ -52,15 +52,18 @@ import {
 } from "@/core/engine/indicators";
 import type { TradingPlan, AssetType, SignalDirection } from "@/types/asset";
 import type { NormalizedYahooCandle } from "@/core/market/candles";
+import { ChartDateAxis } from "./chart-date-axis";
 import {
   buildRibbonSegments,
   buildTradeSetupModel,
   defaultFrame,
+  defaultFrameSpan,
+  MAX_VISIBLE,
+  MIN_SPAN,
   focusPriceDomain,
   niceTicks,
   priceToRatio,
   spreadLabels,
-  dateTickIndices,
   mapMarkerToCandle,
   isChartPriceAxisPoint,
   resolveChartWheelIntent,
@@ -101,9 +104,6 @@ const EMA_MACRO_PERIOD = 200;
 const CHART_CONTROL =
   "h-7 w-7 text-muted-foreground transition-colors flex items-center justify-center hover:text-primary hover:bg-muted cursor-pointer";
 
-/** Default bar spacing (viewBox units = 4.5 CSS px): readable candlestick density. */
-const BAR_W = 5.5;
-
 /** Plot height follows the viewport; expands cleanly when oscillator pane is active. */
 const PLOT_HEIGHT_COMPACT =
   "h-[clamp(260px,calc(85vh_-_390px),360px)] sm:h-[clamp(300px,calc(85vh_-_340px),430px)]";
@@ -130,12 +130,6 @@ const svgPoint = (
 const CELL_PAD = 14;
 const EMPHASIS_CHAR_W = 7.4;
 const NORMAL_CHAR_W = 6.5;
-
-/** Tightest zoom: fewer raw candles than this and the bars lose meaning. */
-const MIN_SPAN = 12;
-
-/** Widest zoom: bars keep their native interval, capped to avoid sub-pixel slivers. */
-const MAX_VISIBLE = 360;
 
 /** Index of the candle whose timestamp is closest to `ts` (epoch seconds). */
 const nearestIdx = (candles: { timestamp: number }[], ts: number) => {
@@ -660,10 +654,7 @@ export function TradeSetupChart({
       : null;
   }, [markers, tfCandles]);
 
-  const frameSpan = Math.min(
-    Math.max(Math.round((PROJ_X - CHART_LEFT) / BAR_W), MIN_SPAN),
-    MAX_VISIBLE,
-  );
+  const frameSpan = defaultFrameSpan(PROJ_X - CHART_LEFT);
   const defaultViewport = useMemo(
     () =>
       defaultFrame(
@@ -1169,10 +1160,8 @@ export function TradeSetupChart({
         const crossY = hoverY ?? y(hovered.candle.close);
         const crossPrice =
           hoverY != null ? priceFromY(hoverY) : hovered.candle.close;
-        const timeStr = `${formatDayMonth(
-          hovered.candle.timestamp,
-          i18n.language,
-        )} ${formatClock(hovered.candle.timestamp)}`;
+        const dateStr = formatDayMonth(hovered.candle.timestamp, i18n.language);
+        const timeStr = `${dateStr} ${formatClock(hovered.candle.timestamp)}`;
         const timeW = timeStr.length * NORMAL_CHAR_W + 10;
         const timeCx = Math.min(
           Math.max(hovered.cx, CHART_LEFT + timeW / 2),
@@ -1183,6 +1172,7 @@ export function TradeSetupChart({
           crossY,
           showHorizontal: hoverY != null,
           priceStr: formatPrice(crossPrice, assetType),
+          dateStr,
           timeStr,
           timeW,
           timeCx,
@@ -1661,40 +1651,16 @@ export function TradeSetupChart({
                       );
                     })}
 
-                  {/* Date axis: vertical gridlines spanning both panes + bottom labels */}
-                  {dateTickIndices(
-                    view.length,
-                    Math.max(2, Math.floor((PROJ_X - CHART_LEFT) / 80)),
-                  ).map((idx, i, arr) => {
-                    const cx = candleGeo[idx].cx;
-                    const anchor =
-                      i === 0 ? "start" : i === arr.length - 1 ? "end" : "middle";
-                    return (
-                      <g key={`date-tick-${idx}`}>
-                        {showGrid && (
-                          <line
-                            x1={cx}
-                            y1={CHART_TOP}
-                            x2={cx}
-                            y2={FULL_PLOT_BOTTOM}
-                            className="stroke-border"
-                            strokeWidth={1}
-                            strokeDasharray="2 3"
-                            opacity={0.35}
-                          />
-                        )}
-                        <text
-                          x={cx}
-                          y={FULL_PLOT_BOTTOM + 12}
-                          textAnchor={anchor}
-                          className="fill-muted-foreground"
-                          fontSize={10.5}
-                        >
-                          {formatDayMonth(view[idx].timestamp, i18n.language)}
-                        </text>
-                      </g>
-                    );
-                  })}
+                  <ChartDateAxis
+                    view={view}
+                    previousTimestamp={tfCandles[vp.start - 1]?.timestamp}
+                    slot={slot}
+                    xAt={xAt}
+                    top={CHART_TOP}
+                    bottom={FULL_PLOT_BOTTOM}
+                    showGrid={showGrid}
+                    crosshair={crosshair}
+                  />
 
                   {/* Vertical right-axis divider */}
                   <line

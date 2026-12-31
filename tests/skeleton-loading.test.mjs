@@ -39,7 +39,7 @@ test("shared table skeletons preserve their live column counts", () => {
     SkeletonAssetSignalRow: 9,
     SkeletonFollowHistoryRow: 8,
     SkeletonJournalAssetRow: 8,
-    SkeletonAdminUserRow: 7,
+    SkeletonConsoleUserRow: 7,
     SkeletonPaymentMethodRow: 5,
     SkeletonSubscriptionPlanRow: 6,
     SkeletonInvitationRow: 6,
@@ -80,7 +80,7 @@ test("calendar loading item mirrors the event card shell", () => {
 });
 
 test("testimonials loading rows preserve every live column", () => {
-  const testimonials = read("src/features/management/components/testimonials-table.tsx");
+  const testimonials = read("src/features/console/components/testimonials-table.tsx");
   const body = testimonials.match(
     /function SkeletonRows\(\)[\s\S]*?(?=\nexport function|$)/,
   )?.[0];
@@ -94,7 +94,7 @@ test("testimonials loading rows preserve every live column", () => {
 });
 
 test("page and dialog loading shells reserve their final content geometry", () => {
-  const statistics = read("src/pages/management/statistics.tsx");
+  const statistics = read("src/pages/console/statistics.tsx");
   const assetDialog = read("src/features/trading-plan/components/asset-detail-dialog.tsx");
   const backtestPanel = read(
     "src/features/trading-plan/components/backtest-performance-panel.tsx",
